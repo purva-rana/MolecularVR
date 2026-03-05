@@ -24,3 +24,4 @@ dist-ssr
 *.sw?
 
 src/notmain.ts
+src/stillNotMain.ts
