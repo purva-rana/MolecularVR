@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from "three";
 // import { Timer } from 'three/addons/misc/Timer.js';
 
 export class Loop {
@@ -8,7 +8,11 @@ export class Loop {
   public updatables: any[]; // List of objects that need animation
   private timer: THREE.Timer;
 
-  constructor(camera: THREE.Camera, scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+  constructor(
+    camera: THREE.Camera,
+    scene: THREE.Scene,
+    renderer: THREE.WebGLRenderer,
+  ) {
     this.camera = camera;
     this.scene = scene;
     this.renderer = renderer;
@@ -29,7 +33,7 @@ export class Loop {
 
   tick() {
     this.timer.update();
-    
+
     // time in seconds since the last frame
     const delta = this.timer.getDelta();
 

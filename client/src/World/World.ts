@@ -1,12 +1,13 @@
-import * as THREE from 'three';
-import { createCamera } from './systems/camera';
-import { createRenderer } from './systems/renderer';
-import { createLights } from './systems/lights';
-import { Loop } from './Loop';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as THREE from "three";
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { createCamera } from "./systems/camera";
+import { createRenderer } from "./systems/renderer";
+import { createLights } from "./systems/lights";
+import { Loop } from "./Loop";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-import { Cube } from '../components/Cube';
-import { AtomCloud } from '../components/AtomCloud';
+import { Cube } from "../components/Cube";
+import { AtomCloud } from "../components/AtomCloud";
 
 export class World {
   private camera: THREE.PerspectiveCamera;
@@ -22,8 +23,11 @@ export class World {
     this.renderer = createRenderer();
     container.append(this.renderer.domElement);
 
+    //vr button
+    document.body.appendChild(VRButton.createButton(this.renderer));
+
     this.loop = new Loop(this.camera, this.scene, this.renderer);
-    
+
     // Controls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -36,7 +40,7 @@ export class World {
     this.scene.add(ambient, directional);
 
     // Window Resizer
-    window.addEventListener('resize', () => this.onResize());
+    window.addEventListener("resize", () => this.onResize());
 
     this.createWorldObjects();
   }
@@ -44,6 +48,7 @@ export class World {
   createWorldObjects() {
     // Creating Cube
     const cube = new Cube();
+    cube.mesh.position.set(0, 1.6, -2);
     this.scene.add(cube.mesh);
     this.loop.updatables.push(cube);
 

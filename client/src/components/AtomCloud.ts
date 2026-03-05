@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from "three";
 
 export class AtomCloud {
   public mesh: THREE.InstancedMesh;
@@ -24,7 +24,7 @@ export class AtomCloud {
       dummy.position.set(
         (Math.random() - 0.5) * spread,
         (Math.random() - 0.5) * spread,
-        (Math.random() - 0.5) * spread
+        (Math.random() - 0.5) * spread,
       );
       dummy.updateMatrix();
       this.mesh.setMatrixAt(i, dummy.matrix);
@@ -33,7 +33,7 @@ export class AtomCloud {
       color.setHSL(Math.random(), 0.8, 0.6);
       this.mesh.setColorAt(i, color);
     }
-    
+
     // Explicitly tells Three.js to update buffers
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
