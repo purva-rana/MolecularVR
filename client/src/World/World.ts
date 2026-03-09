@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { VRButton } from 'three/addons/webxr/VRButton.js';
+import GUI from 'lil-gui';
+
 import { createCamera } from "./systems/camera";
 import { createRenderer } from "./systems/renderer";
 import { createLights } from "./systems/lights";
@@ -15,6 +17,7 @@ export class World {
   private renderer: THREE.WebGLRenderer;
   private loop: Loop;
   private controls: OrbitControls;
+  private gui: GUI;
 
   constructor(container: HTMLElement) {
     this.camera = createCamera();
@@ -25,6 +28,9 @@ export class World {
 
     //vr button
     document.body.appendChild(VRButton.createButton(this.renderer));
+
+    //gui
+    this.gui = new GUI({title: 'MolecularVR Controls'});
 
     this.loop = new Loop(this.camera, this.scene, this.renderer);
 
@@ -53,9 +59,30 @@ export class World {
     this.loop.updatables.push(cube);
 
     // Creating Atoms
-    const atoms = new AtomCloud(50000);
-    this.scene.add(atoms.mesh);
-    this.loop.updatables.push(atoms);
+    // const atoms = new AtomCloud(50000);
+    // this.scene.add(atoms.mesh);
+    // this.loop.updatables.push(atoms);
+
+    // A. Background Cloud (Blue, huge spread, many particles)
+    const bgCloud = new AtomCloud(10000, '#3a7bbd', 100);
+    this.scene.add(bgCloud.mesh);
+    this.loop.updatables.push(bgCloud);
+
+    // B. Core Cloud (Red, tight cluster)
+    const coreCloud = new AtomCloud(2000, '#fb80c6', 20);
+    this.scene.add(coreCloud.mesh);
+    this.loop.updatables.push(coreCloud);
+
+    // C. Highlight Cloud (Gold, medium spread)
+    const goldCloud = new AtomCloud(500, '#ffd700', 40);
+    this.scene.add(goldCloud.mesh);
+    this.loop.updatables.push(goldCloud);
+
+    const cloudsFolder = this.gui.addFolder('Atom Clouds');
+    cloudsFolder.add(bgCloud.mesh, 'visible').name('Background Cloud');
+    cloudsFolder.add(coreCloud.mesh, 'visible').name('Core Cloud');
+    cloudsFolder.add(goldCloud.mesh, 'visible').name('Highlight Cloud');
+    this.gui.add(cube.mesh, 'visible').name('Show Cube');
   }
 
   start() {

@@ -16,6 +16,7 @@
     "vite": "^7.1.2"
   },
   "dependencies": {
+    "lil-gui": "^0.21.0",
     "molstar": "^5.7.0",
     "three": "^0.183.2"
   }
