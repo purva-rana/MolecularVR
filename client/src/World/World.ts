@@ -11,6 +11,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Cube } from "../components/Cube";
 import { parsePDB, atomsToFloat32 } from "../utils/pdbParser";
 import { AtomRenderer } from "../renderer/AtomRenderer";
+import { computeCentroid } from "../utils/computeCentroid";
 // import { AtomCloud } from "../components/AtomCloud";
 
 export class World {
@@ -63,6 +64,7 @@ export class World {
     cube.mesh.position.set(0, 1.6, -2);
     this.scene.add(cube.mesh);
     this.loop.updatables.push(cube);
+    this.gui.add(cube.mesh, "visible").name("Show Cube");
 
     try {
       const response = await fetch("/1UBQ.pdb");
@@ -75,7 +77,13 @@ export class World {
 
       const atomRenderer = new AtomRenderer(positions);
       this.scene.add(atomRenderer.mesh);
-      this.loop.updatables.push(atomRenderer)
+      this.loop.updatables.push(atomRenderer);
+      this.gui.add(atomRenderer.mesh, "visible").name("Show Atoms");
+
+      const center = computeCentroid(positions);
+      this.controls.target.copy(center);
+      this.camera.position.sub(center);
+      this.controls.update();
 
       console.log(`Loaded ${atoms.length} atoms`);
     } catch (error) {
@@ -107,7 +115,6 @@ export class World {
     cloudsFolder.add(bgCloud.mesh, 'visible').name('Background Cloud');
     cloudsFolder.add(coreCloud.mesh, 'visible').name('Core Cloud');
     cloudsFolder.add(goldCloud.mesh, 'visible').name('Highlight Cloud');
-    this.gui.add(cube.mesh, 'visible').name('Show Cube'); 
     */
   }
 
