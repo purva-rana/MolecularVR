@@ -45,9 +45,27 @@ export class World {
     this.loop.updatables.push(this.controls);
 
     // Lights setup
-    const { ambient, keyLight , fillLight, backLight, lighthelper} = createLights();
-    this.scene.add(ambient, keyLight, fillLight, backLight, lighthelper);
-    keyLight.position.copy(this.camera.position);
+    const {
+      ambient,
+      hemi,
+      keyLight,
+      fillLight,
+      backLight,
+      lighthelper1,
+      lighthelper2,
+      lighthelper3,
+    } = createLights();
+    this.scene.add(
+      ambient,
+      hemi,
+      keyLight,
+      fillLight,
+      backLight,
+      lighthelper1,
+      lighthelper2,
+      lighthelper3,
+    );
+    // keyLight.position.copy(this.camera.position);
 
     // Window Resizer
     window.addEventListener("resize", () => this.onResize());
@@ -75,18 +93,20 @@ export class World {
 
       const atoms = parsePDB(pdbText);
       const positions = atomsToFloat32(atoms);
-      const elements = atoms.map(a => a.element);
+      const elements = atoms.map((a) => a.element);
       // console.log("Parsed Atoms:", atoms);
       console.log("Elements:", elements);
 
       const atomRenderer = new AtomRenderer(positions, elements);
       this.scene.add(atomRenderer.mesh);
-      this.loop.updatables.push(atomRenderer);
+      // this.loop.updatables.push(atomRenderer);
       this.gui.add(atomRenderer.mesh, "visible").name("Show Atoms");
 
       const center = computeCentroid(positions);
-      this.controls.target.copy(center);
-      this.camera.position.sub(center);
+      atomRenderer.mesh.position.sub(center);
+
+      //orbit controls target to center
+      this.controls.target.set(0, 0, 0);
       this.controls.update();
 
       console.log(`Loaded ${atoms.length} atoms`);
