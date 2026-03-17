@@ -20,7 +20,8 @@ export function parsePDB(pdbText: string): Atom[] {
       const y = parseFloat(line.slice(38, 46))
       const z = parseFloat(line.slice(46, 54))
 
-      const element = line.slice(76, 78).trim()
+    //   const element = line.slice(76, 78).trim()
+    const element = line.slice(76, 78).trim() || line.slice(12, 14).trim()
 
       // Defensive check (important)
       if (!Number.isNaN(x) && !Number.isNaN(y) && !Number.isNaN(z)) {

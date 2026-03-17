@@ -1,12 +1,13 @@
 import * as THREE from "three";
+import { ELEMENT_COLORS, ELEMENT_RADII } from "../utils/elementProperties";
 
 export class AtomRenderer {
   public mesh: THREE.InstancedMesh;
 
-  constructor(positions: Float32Array) {
-    const atomCount = positions.length / 3;
+  constructor(positions: Float32Array, elements: string[]) {
+    const atomCount = elements.length;
 
-    const geometry = new THREE.SphereGeometry(0.5, 8, 8);
+    const geometry = new THREE.SphereGeometry(1, 8, 8);
     // const material = new THREE.MeshStandardMaterial({ color: 0x00ffcc })
     const material = new THREE.MeshStandardMaterial({
       // vertexColors: true,
@@ -14,26 +15,45 @@ export class AtomRenderer {
 
     this.mesh = new THREE.InstancedMesh(geometry, material, atomCount);
 
-    const matrix = new THREE.Matrix4()
-    const color = new THREE.Color()
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    const quaternion = new THREE.Quaternion(); // identity
+    const color = new THREE.Color();
 
+    const VISUAL_SCALE = 1.5;
     // const dummy = new THREE.Object3D();
 
     for (let i = 0; i < atomCount; i++) {
-      matrix.setPosition(
+      const element = elements[i].toUpperCase();
+
+      // const radius = ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT
+      const radius = (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
+      const col = ELEMENT_COLORS[element] ?? ELEMENT_COLORS.DEFAULT;
+
+     // position
+      position.set(
         positions[i * 3],
         positions[i * 3 + 1],
         positions[i * 3 + 2]
-      )
+      );
+
+      // scale
+      scale.set(radius, radius, radius);
+
+      // compose TRS → correct + fastest
+      matrix.compose(position, quaternion, scale);
       this.mesh.setMatrixAt(i, matrix);
 
-      color.set(0x00ffcc);
+      //color
+      color.setHex(col);
       this.mesh.setColorAt(i, color);
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) {
-      this.mesh.instanceColor.needsUpdate = true
-    }
+     this.mesh.instanceColor!.needsUpdate = true;
+
+    // Important for correct rendering bounds
+    this.mesh.computeBoundingSphere();
   }
 }
