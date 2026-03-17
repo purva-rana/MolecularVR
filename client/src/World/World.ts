@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { VRButton } from 'three/addons/webxr/VRButton.js';
-import GUI from 'lil-gui';
+import { VRButton } from "three/addons/webxr/VRButton.js";
+import GUI from "lil-gui";
 
 import { createCamera } from "./systems/camera";
 import { createRenderer } from "./systems/renderer";
@@ -9,20 +9,23 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { Cube } from "../components/Cube";
-import { AtomCloud } from "../components/AtomCloud";
+import { parsePDB, atomsToFloat32 } from "../utils/pdbParser";
+import { AtomRenderer } from "../renderer/AtomRenderer";
+// import { AtomCloud } from "../components/AtomCloud";
 
 export class World {
-  private camera: THREE.PerspectiveCamera;
   private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
   private loop: Loop;
   private controls: OrbitControls;
   private gui: GUI;
 
   constructor(container: HTMLElement) {
-    this.camera = createCamera();
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x202020);
+
+    this.camera = createCamera();
     this.renderer = createRenderer();
     container.append(this.renderer.domElement);
 
@@ -30,7 +33,7 @@ export class World {
     document.body.appendChild(VRButton.createButton(this.renderer));
 
     //gui
-    this.gui = new GUI({title: 'MolecularVR Controls'});
+    this.gui = new GUI({ title: "MolecularVR Controls" });
 
     this.loop = new Loop(this.camera, this.scene, this.renderer);
 
@@ -38,7 +41,6 @@ export class World {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.05;
-    // Add controls to loop so damping works
     this.loop.updatables.push(this.controls);
 
     // Lights setup
@@ -48,16 +50,39 @@ export class World {
     // Window Resizer
     window.addEventListener("resize", () => this.onResize());
 
-    this.createWorldObjects();
+    this.init();
   }
 
-  createWorldObjects() {
+  private async init() {
+    await this.createWorldObjects();
+  }
+
+  private async createWorldObjects() {
     // Creating Cube
     const cube = new Cube();
     cube.mesh.position.set(0, 1.6, -2);
     this.scene.add(cube.mesh);
     this.loop.updatables.push(cube);
 
+    try {
+      const response = await fetch("/1UBQ.pdb");
+      if (!response.ok) throw new Error("Failed to load PDB");
+
+      const pdbText = await response.text();
+
+      const atoms = parsePDB(pdbText);
+      const positions = atomsToFloat32(atoms);
+
+      const atomRenderer = new AtomRenderer(positions);
+      this.scene.add(atomRenderer.mesh);
+      this.loop.updatables.push(atomRenderer)
+
+      console.log(`Loaded ${atoms.length} atoms`);
+    } catch (error) {
+      console.error("Error loading PDB file:", error);
+    }
+
+    /*
     // Creating Atoms
     // const atoms = new AtomCloud(50000);
     // this.scene.add(atoms.mesh);
@@ -82,11 +107,13 @@ export class World {
     cloudsFolder.add(bgCloud.mesh, 'visible').name('Background Cloud');
     cloudsFolder.add(coreCloud.mesh, 'visible').name('Core Cloud');
     cloudsFolder.add(goldCloud.mesh, 'visible').name('Highlight Cloud');
-    this.gui.add(cube.mesh, 'visible').name('Show Cube');
+    this.gui.add(cube.mesh, 'visible').name('Show Cube'); 
+    */
   }
 
   start() {
     this.loop.start();
+    console.log(this.scene.children);
   }
 
   onResize() {
