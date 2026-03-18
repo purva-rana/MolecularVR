@@ -9,9 +9,10 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { Cube } from "../components/Cube";
-import { parsePDB, atomsToFloat32 } from "../utils/pdbParser";
+import { atomsToFloat32 } from "../utils/pdbParser";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { computeCentroid } from "../utils/computeCentroid";
+import { parseWithMolstar } from "../molstar/molstarParser";
 // import { AtomCloud } from "../components/AtomCloud";
 
 export class World {
@@ -45,26 +46,8 @@ export class World {
     this.loop.updatables.push(this.controls);
 
     // Lights setup
-    const {
-      ambient,
-      hemi,
-      keyLight,
-      fillLight,
-      backLight,
-      lighthelper1,
-      lighthelper2,
-      lighthelper3,
-    } = createLights();
-    this.scene.add(
-      ambient,
-      hemi,
-      keyLight,
-      fillLight,
-      backLight,
-      lighthelper1,
-      lighthelper2,
-      lighthelper3,
-    );
+    const { ambient, hemi, keyLight, fillLight, backLight } = createLights();
+    this.scene.add(ambient, hemi, keyLight, fillLight, backLight);
     // keyLight.position.copy(this.camera.position);
 
     // Window Resizer
@@ -86,14 +69,19 @@ export class World {
     this.gui.add(cube.mesh, "visible").name("Show Cube");
 
     try {
-      const response = await fetch("/1UBQ.pdb");
-      if (!response.ok) throw new Error("Failed to load PDB");
+      const response = await fetch("/abeta_10ns.xtc");
+      if (!response.ok) throw new Error("Failed to load");
 
-      const pdbText = await response.text();
+      // const pdbText = await response.text();
+      // const atoms = parsePDB(pdbText);
 
-      const atoms = parsePDB(pdbText);
+      const blob = await response.blob();
+      const file = new File([blob], "abeta_10ns.xtc");
+
+      const atoms = await parseWithMolstar(file);
       const positions = atomsToFloat32(atoms);
       const elements = atoms.map((a) => a.element);
+
       // console.log("Parsed Atoms:", atoms);
       console.log("Elements:", elements);
 
