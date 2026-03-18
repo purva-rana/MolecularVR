@@ -69,14 +69,14 @@ export class World {
     this.gui.add(cube.mesh, "visible").name("Show Cube");
 
     try {
-      const response = await fetch("/abeta_10ns.xtc");
+      const response = await fetch("/abeta_10ns.gro");
       if (!response.ok) throw new Error("Failed to load");
 
       // const pdbText = await response.text();
       // const atoms = parsePDB(pdbText);
 
       const blob = await response.blob();
-      const file = new File([blob], "abeta_10ns.xtc");
+      const file = new File([blob], "abeta_10ns.gro");
 
       const atoms = await parseWithMolstar(file);
       const positions = atomsToFloat32(atoms);
