@@ -96,12 +96,12 @@ export class World {
       this.gui.add(atomRenderer.mesh, "visible").name("Show Atoms");
 
       const bondRenderer = new BondRenderer(atoms, bonds);
-      this.scene.add(bondRenderer.group);
-      this.gui.add(bondRenderer.group, "visible").name("Show Bonds");
+      this.scene.add(bondRenderer.mesh);
+      this.gui.add(bondRenderer.mesh, "visible").name("Show Bonds");
 
       const center = computeCentroid(positions);
       atomRenderer.mesh.position.sub(center);
-      bondRenderer.group.position.sub(center);
+      bondRenderer.mesh.position.sub(center);
 
       //orbit controls target to center
       this.controls.target.set(0, 0, 0);
