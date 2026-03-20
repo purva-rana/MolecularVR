@@ -112,32 +112,6 @@ export class World {
       console.error("Error loading PDB file:", error);
     }
 
-    /*
-    // Creating Atoms
-    // const atoms = new AtomCloud(50000);
-    // this.scene.add(atoms.mesh);
-    // this.loop.updatables.push(atoms);
-
-    // A. Background Cloud (Blue, huge spread, many particles)
-    const bgCloud = new AtomCloud(10000, '#3a7bbd', 100);
-    this.scene.add(bgCloud.mesh);
-    this.loop.updatables.push(bgCloud);
-
-    // B. Core Cloud (Red, tight cluster)
-    const coreCloud = new AtomCloud(2000, '#fb80c6', 20);
-    this.scene.add(coreCloud.mesh);
-    this.loop.updatables.push(coreCloud);
-
-    // C. Highlight Cloud (Gold, medium spread)
-    const goldCloud = new AtomCloud(500, '#ffd700', 40);
-    this.scene.add(goldCloud.mesh);
-    this.loop.updatables.push(goldCloud);
-
-    const cloudsFolder = this.gui.addFolder('Atom Clouds');
-    cloudsFolder.add(bgCloud.mesh, 'visible').name('Background Cloud');
-    cloudsFolder.add(coreCloud.mesh, 'visible').name('Core Cloud');
-    cloudsFolder.add(goldCloud.mesh, 'visible').name('Highlight Cloud');
-    */
   }
 
   start() {

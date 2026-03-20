@@ -1,20 +1,26 @@
 import * as THREE from "three";
 import type { Atom, Bond } from "../molstar/molstarUtils";
+import { CPK_COLORS } from "../utils/elementProperties";
 
 export class BondRenderer {
   public mesh: THREE.InstancedMesh;
 
   constructor(atoms: Atom[], bonds: Bond[]) {
+    const instanceCount = bonds.length * 2;
+
     const geometry = new THREE.CylinderGeometry(0.08, 0.08, 1, 6);
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
     });
 
-    this.mesh = new THREE.InstancedMesh(geometry, material, bonds.length);
+    this.mesh = new THREE.InstancedMesh(geometry, material, instanceCount);
 
     const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
 
-    bonds.forEach((bond, i) => {
+    let index = 0;
+
+    bonds.forEach((bond) => {
       const a = atoms[bond.a];
       const b = atoms[bond.b];
 
@@ -32,20 +38,51 @@ export class BondRenderer {
         .addVectors(start, end)
         .multiplyScalar(0.5);
 
-      // position
-      dummy.position.copy(midpoint);
+      
+    const axis = new THREE.Vector3(0, 1, 0);
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(
+        axis,
+        dir.clone().normalize()
+      );
 
-      // scale (Y axis = cylinder height)
-      dummy.scale.set(1, length, 1);
+      // --- HALF 1 (A → midpoint) ---
+      const halfLength = length / 2;
+      const pos1 = new THREE.Vector3()
+        .addVectors(start, midpoint)
+        .multiplyScalar(0.5);
 
-      // rotation
-      const axis = new THREE.Vector3(0, 1, 0);
-      dummy.quaternion.setFromUnitVectors(axis, dir.normalize());
-
+      dummy.position.copy(pos1);
+      dummy.scale.set(1, halfLength, 1);
+      dummy.quaternion.copy(quaternion);
       dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, dummy.matrix);
+
+      this.mesh.setMatrixAt(index, dummy.matrix);
+
+      color.setHex(CPK_COLORS[a.element] ?? 0xffffff);
+      this.mesh.setColorAt(index, color);
+
+      index++;
+
+      // --- HALF 2 (midpoint → B) ---
+      const pos2 = new THREE.Vector3()
+        .addVectors(midpoint, end)
+        .multiplyScalar(0.5);
+
+      dummy.position.copy(pos2);
+      dummy.scale.set(1, halfLength, 1);
+      dummy.quaternion.copy(quaternion);
+      dummy.updateMatrix();
+
+      this.mesh.setMatrixAt(index, dummy.matrix);
+
+      color.setHex(CPK_COLORS[b.element] ?? 0xffffff);
+      this.mesh.setColorAt(index, color);
+
+      index++;
     });
 
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor!.needsUpdate = true;
+    
   }
 }
