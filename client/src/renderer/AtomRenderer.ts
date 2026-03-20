@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ELEMENT_COLORS, ELEMENT_RADII } from "../utils/elementProperties";
+import { CPK_COLORS, ELEMENT_RADII } from "../utils/elementProperties";
 
 export class AtomRenderer {
   public mesh: THREE.InstancedMesh;
@@ -29,7 +29,7 @@ export class AtomRenderer {
 
       // const radius = ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT
       const radius = (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
-      const col = ELEMENT_COLORS[element] ?? ELEMENT_COLORS.DEFAULT;
+      const col = CPK_COLORS[element] ?? CPK_COLORS.DEFAULT;
 
      // position
       position.set(

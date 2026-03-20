@@ -1,3 +1,5 @@
+export type Bond = { a: number; b: number };
+
 export type Atom = {
   x: number;
   y: number;
@@ -44,7 +46,7 @@ export function isBinaryFormat(ext?: string) {
   }
 }
 
-export function extractAtoms(structure: any): Atom[] {
+export function extractAtoms(structure: any): { atoms: Atom[]; bonds: Bond[] } {
   const m = structure.obj!.data.model;
   const hierarchy = m.atomicHierarchy;
   const conf = m.atomicConformation;
@@ -60,6 +62,68 @@ export function extractAtoms(structure: any): Atom[] {
     });
   }
 
-  return atoms;
+  const bonds = hierarchy.bonds ?? { _rowCount: 0 };  console.log("Bonds:", bonds);
+  const bondData: Bond[] = [];
+  
+  if (hierarchy.bonds && hierarchy.bonds._rowCount > 0) {
+  const bonds = hierarchy.bonds;
+
+  for (let i = 0; i < bonds._rowCount; i++) {
+    bondData.push({
+      a: bonds.atomAIndex.value(i),
+      b: bonds.atomBIndex.value(i),
+    });
+  }
+} else {
+  console.warn("No bonds found in structure");
 }
 
+  return {
+    atoms,
+    bonds: bondData,
+  };
+}
+
+
+export function extractAtomsAndBonds(structure: any) {
+
+  const s = structure;
+
+  if (!s || !s.model || !s.units) {
+    throw new Error("Invalid Structure passed to extractor");
+  }
+
+  const model = s.model;
+  const hierarchy = model.atomicHierarchy;
+  const conformation = model.atomicConformation;
+
+  const atoms: Atom[] = [];
+
+  for (let i = 0; i < hierarchy.atoms._rowCount; i++) {
+    atoms.push({
+      x: conformation.x[i],
+      y: conformation.y[i],
+      z: conformation.z[i],
+      element: hierarchy.atoms.type_symbol.value(i),
+    });
+  }
+
+  const bonds: Bond[] = [];
+
+  for (const unit of structure.units) {
+    if (!unit.bonds) continue;
+
+    const { a, b } = unit.bonds;
+    const elements = unit.elements;
+
+    for (let i = 0; i < a.length; i++) {
+      bonds.push({
+        a: elements[a[i]],
+        b: elements[b[i]],
+      });
+    }
+  }
+  console.log("Atoms:", atoms.length, "Bonds:", bonds.length);
+
+  return { atoms, bonds };
+}

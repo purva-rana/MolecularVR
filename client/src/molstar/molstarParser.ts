@@ -8,10 +8,10 @@ import {
   getFileExtension,
   getTrajectoryFormat,
   isBinaryFormat,
-  extractAtoms,
+  extractAtomsAndBonds,
 } from "./molstarUtils";
 
-import type { Atom } from "./molstarUtils";
+import type { Atom, Bond } from "./molstarUtils";
 
 let plugin: PluginContext | null = null;
 
@@ -23,7 +23,9 @@ async function getPlugin() {
   return plugin;
 }
 
-export async function parseWithMolstar(file: File): Promise<Atom[]> {
+export async function parseWithMolstar( file: File,): Promise<{
+  atoms: Atom[]; bonds: Bond[] 
+}> {
   const plugin = await getPlugin();
 
   const ext = getFileExtension(file.name);
@@ -48,7 +50,10 @@ export async function parseWithMolstar(file: File): Promise<Atom[]> {
   );
 
   const model = await plugin.builders.structure.createModel(trajectory);
-  const structure = await plugin.builders.structure.createStructure(model);
+  const structureObj = await plugin.builders.structure.createStructure(model);
+  const structure = structureObj.obj?.data;
 
-  return extractAtoms(structure);
+  console.log("Structure:", structure);
+  console.log("Has units?", structure?.units);
+  return extractAtomsAndBonds(structure);
 }

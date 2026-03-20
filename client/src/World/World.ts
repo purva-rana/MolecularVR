@@ -11,6 +11,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Cube } from "../components/Cube";
 import { atomsToFloat32 } from "../utils/pdbParser";
 import { AtomRenderer } from "../renderer/AtomRenderer";
+import { BondRenderer } from "../renderer/BondRenderer";
 import { computeCentroid } from "../utils/computeCentroid";
 import { parseWithMolstar } from "../molstar/molstarParser";
 // import { AtomCloud } from "../components/AtomCloud";
@@ -69,16 +70,20 @@ export class World {
     this.gui.add(cube.mesh, "visible").name("Show Cube");
 
     try {
-      const response = await fetch("/abeta_10ns.gro");
+      const response = await fetch("/1UBQ.pdb");
       if (!response.ok) throw new Error("Failed to load");
 
       // const pdbText = await response.text();
       // const atoms = parsePDB(pdbText);
 
       const blob = await response.blob();
-      const file = new File([blob], "abeta_10ns.gro");
+      const file = new File([blob], "1UBQ.pdb");
 
-      const atoms = await parseWithMolstar(file);
+      const result = await parseWithMolstar(file);
+
+      const atoms = result.atoms;
+      const bonds = result.bonds;
+
       const positions = atomsToFloat32(atoms);
       const elements = atoms.map((a) => a.element);
 
@@ -90,8 +95,13 @@ export class World {
       // this.loop.updatables.push(atomRenderer);
       this.gui.add(atomRenderer.mesh, "visible").name("Show Atoms");
 
+      const bondRenderer = new BondRenderer(atoms, bonds);
+      this.scene.add(bondRenderer.group);
+      this.gui.add(bondRenderer.group, "visible").name("Show Bonds");
+
       const center = computeCentroid(positions);
       atomRenderer.mesh.position.sub(center);
+      bondRenderer.group.position.sub(center);
 
       //orbit controls target to center
       this.controls.target.set(0, 0, 0);
