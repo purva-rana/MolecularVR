@@ -34,10 +34,11 @@ export class World {
 
   private selectedAtom: number | null = null;
   private representation: "spacefill" | "ball-stick" = "spacefill";
+  private theme: "dark" | "light" = "dark";
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x202020);
+    this.scene.background = new THREE.Color(0x202020); // #202020 is a dark gray, good for contrast with molecular colors , #dadada is a lighter gray that also works well
 
     this.camera = createCamera();
     this.renderer = createRenderer();
@@ -70,6 +71,21 @@ export class World {
 
   private async init() {
     await this.createWorldObjects();
+
+    this.gui
+      .add(this as any, "representation", ["spacefill", "ball-stick"])
+      .name("Representation")
+      .onChange((value: "spacefill" | "ball-stick") => {
+        this.setRepresentation(value);
+      });
+
+    this.gui
+      .add(this as any, "theme", ["dark", "light"])
+      .name("Theme")
+      .onChange((value: "dark" | "light") => {
+        this.setTheme(value);
+      });
+
     window.addEventListener("pointerdown", this.onPointerDown.bind(this));
   }
 
@@ -122,6 +138,8 @@ export class World {
       this.controls.update();
 
       console.log(`Loaded ${atoms.length} atoms`);
+
+      this.setRepresentation("spacefill");
     } catch (error) {
       console.error("Error loading PDB file:", error);
     }
@@ -170,6 +188,34 @@ export class World {
     mesh.instanceColor!.needsUpdate = true;
 
     this.selectedAtom = index;
+  }
+
+  private setRepresentation(mode: "spacefill" | "ball-stick") {
+    this.representation = mode;
+
+    if (mode === "spacefill") {
+      this.atomRenderer.mesh.visible = true;
+      this.bondRenderer.mesh.visible = false;
+      this.atomRenderer.setScale(0.8);
+    }
+
+    if (mode === "ball-stick") {
+      this.atomRenderer.mesh.visible = true;
+      this.bondRenderer.mesh.visible = true;
+      this.atomRenderer.setScale(0.25);
+    }
+  }
+
+  setTheme(mode: "dark" | "light") {
+    this.theme = mode;
+
+    if (mode === "dark") {
+      this.scene.background = new THREE.Color(0x202020);
+    }
+
+    if (mode === "light") {
+      this.scene.background = new THREE.Color(0xf5f5f5);
+    }
   }
 
   start() {

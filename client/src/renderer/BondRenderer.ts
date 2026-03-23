@@ -8,7 +8,7 @@ export class BondRenderer {
   constructor(atoms: Atom[], bonds: Bond[]) {
     const instanceCount = bonds.length * 2;
 
-    const geometry = new THREE.CylinderGeometry(0.08, 0.08, 1, 6);
+    const geometry = new THREE.CylinderGeometry(0.15, 0.15, 1, 6);
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
     });

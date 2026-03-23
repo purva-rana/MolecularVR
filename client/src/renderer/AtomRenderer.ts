@@ -56,4 +56,20 @@ export class AtomRenderer {
     // Important for correct rendering bounds
     this.mesh.computeBoundingSphere();
   }
+
+  setScale(radius: number) {
+  const dummy = new THREE.Object3D();
+
+  for (let i = 0; i < this.mesh.count; i++) {
+    this.mesh.getMatrixAt(i, dummy.matrix);
+    dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
+
+    dummy.scale.setScalar(radius);
+    dummy.updateMatrix();
+
+    this.mesh.setMatrixAt(i, dummy.matrix);
+  }
+
+  this.mesh.instanceMatrix.needsUpdate = true;
+}
 }
