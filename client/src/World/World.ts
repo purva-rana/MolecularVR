@@ -30,13 +30,13 @@ export class World {
 
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
-  private elements: string[] = [];
+  // private elements: string[] = [];
   private atoms: Atom[] = [];
 
   private selectedAtom: number | null = null;
-  private representation: "spacefill" | "ball-stick" = "spacefill";
-  private theme: "dark" | "light" = "dark";
-  private colorScheme: "cpk" | "elemental" | "custom" = "cpk";
+  // private representation: "spacefill" | "ball-stick" = "spacefill";
+  // private theme: "dark" | "light" = "dark";
+  // private colorScheme: "cpk" | "elemental" | "custom" = "cpk";
   private ambient!: THREE.AmbientLight;
   private hemi!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
@@ -81,7 +81,7 @@ export class World {
 
   private async init() {
     this.gui
-      .add(this as any, "theme", ["dark", "light"])
+      .add(this.uiState, "theme", ["dark", "light"])
       .name("Theme")
       .onChange((value: "dark" | "light") => {
         this.setTheme(value);
@@ -90,21 +90,27 @@ export class World {
     await this.createWorldObjects();
 
     this.gui
-      .add(this as any, "representation", ["spacefill", "ball-stick"])
+      .add(this.uiState, "representation", ["spacefill", "ball-stick"])
       .name("Representation")
       .onChange((value: "spacefill" | "ball-stick") => {
         this.setRepresentation(value);
       });
 
     this.gui
-      .add(this as any, "colorScheme", ["cpk", "elemental", "custom"])
+      .add(this.uiState, "colorScheme", ["cpk", "elemental", "custom"])
       .name("Color Scheme")
       .onChange((value: "cpk" | "elemental" | "custom") => {
         this.setColorScheme(value);
       });
 
-    window.addEventListener("pointerdown", this.onPointerDown.bind(this));
+    window.addEventListener("pointerdown", this.handlePointerDown);
   }
+
+  private uiState = {
+    theme: "dark",
+    representation: "spacefill",
+    colorScheme: "cpk",
+  };
 
   private async createWorldObjects() {
     // Creating Cube
@@ -133,7 +139,7 @@ export class World {
       const elements = this.atoms.map((a) => a.element);
 
       // console.log("Parsed Atoms:", atoms);
-      console.log("Elements:", elements);
+      // console.log("Elements:", elements);
 
       this.atomRenderer = new AtomRenderer(positions, elements);
       this.scene.add(this.atomRenderer.mesh);
@@ -144,7 +150,7 @@ export class World {
       this.scene.add(this.bondRenderer.mesh);
       this.gui.add(this.bondRenderer.mesh, "visible").name("Show Bonds");
 
-      this.elements = elements;
+      // this.elements = elements;
 
       const center = computeCentroid(positions);
       this.atomRenderer.mesh.position.sub(center);
@@ -161,6 +167,10 @@ export class World {
       console.error("Error loading PDB file:", error);
     }
   }
+
+  private handlePointerDown = (event: PointerEvent) => {
+    this.onPointerDown(event);
+  };
 
   private onPointerDown(event: PointerEvent) {
     this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
@@ -193,7 +203,7 @@ export class World {
     // reset previous
     if (this.selectedAtom !== null) {
       const prev = this.selectedAtom;
-      const element = this.elements[prev];
+      const element = this.atoms[prev].element;
       color.setHex(this.scheme[element] ?? 0xffffff);
       mesh.setColorAt(prev, color);
     }
@@ -208,23 +218,20 @@ export class World {
   }
 
   private setRepresentation(mode: "spacefill" | "ball-stick") {
-    this.representation = mode;
+    this.uiState.representation = mode;
+
+    this.atomRenderer.mesh.visible = true;
+    this.bondRenderer.mesh.visible = mode === "ball-stick";
 
     if (mode === "spacefill") {
-      this.atomRenderer.mesh.visible = true;
-      this.bondRenderer.mesh.visible = false;
       this.atomRenderer.setScale(0.8);
-    }
-
-    if (mode === "ball-stick") {
-      this.atomRenderer.mesh.visible = true;
-      this.bondRenderer.mesh.visible = true;
+    } else if (mode === "ball-stick") {
       this.atomRenderer.setScale(0.3);
     }
   }
 
   setTheme(mode: "dark" | "light") {
-    this.theme = mode;
+    this.uiState.theme = mode;
 
     if (mode === "dark") {
       this.scene.background = new THREE.Color(0x202020);
@@ -236,22 +243,22 @@ export class World {
 
     if (mode === "light") {
       this.scene.background = new THREE.Color(0xe8eef5);
-      this.ambient.intensity = 0.4;
-      this.hemi.intensity = 0.5;
-      this.keyLight.intensity = 1.2;
+      this.ambient.intensity = 0.8;
+      this.hemi.intensity = 0.7;
+      this.keyLight.intensity = 1.5;
     }
   }
 
   setColorScheme(mode: "cpk" | "elemental" | "custom") {
-    this.colorScheme = mode;
+    this.uiState.colorScheme = mode;
 
     // let scheme: Record<string, number>;
-
+    // this.scheme = {};
     if (mode === "elemental") {
       this.scheme = ELEMENT_COLORS;
     } else if (mode === "custom") {
       this.scheme = {
-        C: 0xffffff, // white
+        C: 0xe0e0e0, // white
         O: 0xff00ff, // magenta
         N: 0x00ffff, // cyan
         S: 0xffff00, // yellow
@@ -260,7 +267,10 @@ export class World {
       this.scheme = CPK_COLORS;
     }
 
-    this.atomRenderer.setColorScheme(this.elements, this.scheme);
+    this.atomRenderer.setColorScheme(
+      this.atoms.map((a) => a.element),
+      this.scheme,
+    );
     this.bondRenderer.updateColors(this.atoms, this.scheme);
   }
 
