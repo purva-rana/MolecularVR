@@ -4,13 +4,17 @@ import { CPK_COLORS } from "../utils/elementProperties";
 
 export class BondRenderer {
   public mesh: THREE.InstancedMesh;
+  private bonds: Bond[];
 
   constructor(atoms: Atom[], bonds: Bond[]) {
+    this.bonds = bonds;
     const instanceCount = bonds.length * 2;
 
     const geometry = new THREE.CylinderGeometry(0.15, 0.15, 1, 6);
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
+      roughness: 0.5,
+      // metalness: 0.0,
     });
 
     this.mesh = new THREE.InstancedMesh(geometry, material, instanceCount);
@@ -38,11 +42,10 @@ export class BondRenderer {
         .addVectors(start, end)
         .multiplyScalar(0.5);
 
-      
-    const axis = new THREE.Vector3(0, 1, 0);
+      const axis = new THREE.Vector3(0, 1, 0);
       const quaternion = new THREE.Quaternion().setFromUnitVectors(
         axis,
-        dir.clone().normalize()
+        dir.clone().normalize(),
       );
 
       // --- HALF 1 (A → midpoint) ---
@@ -83,6 +86,28 @@ export class BondRenderer {
 
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
-    
+  }
+
+  updateColors(atoms: Atom[], scheme: Record<string, number>) {
+    const color = new THREE.Color();
+
+    let index = 0;
+
+    this.bonds.forEach((bond) => {
+      const a = atoms[bond.a];
+      const b = atoms[bond.b];
+
+      if (!a || !b) return;
+
+      // half 1 → atom A
+      color.setHex(scheme[a.element] ?? 0x1a977a);
+      this.mesh.setColorAt(index++, color);
+
+      // half 2 → atom B
+      color.setHex(scheme[b.element] ?? 0x1a977a);
+      this.mesh.setColorAt(index++, color);
+    });
+
+    this.mesh.instanceColor!.needsUpdate = true;
   }
 }

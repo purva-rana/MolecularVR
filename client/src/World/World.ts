@@ -9,12 +9,12 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { Cube } from "../components/Cube";
-import { atomsToFloat32 } from "../utils/pdbParser";
+import { atomsToFloat32, type Atom } from "../utils/pdbParser";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
 import { computeCentroid } from "../utils/computeCentroid";
 import { parseWithMolstar } from "../molstar/molstarParser";
-import { CPK_COLORS } from "../utils/elementProperties";
+import { ELEMENT_COLORS, CPK_COLORS } from "../utils/elementProperties";
 
 // import { AtomCloud } from "../components/AtomCloud";
 
@@ -31,10 +31,16 @@ export class World {
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
   private elements: string[] = [];
+  private atoms: Atom[] = [];
 
   private selectedAtom: number | null = null;
   private representation: "spacefill" | "ball-stick" = "spacefill";
   private theme: "dark" | "light" = "dark";
+  private colorScheme: "cpk" | "elemental" | "custom" = "cpk";
+  private ambient!: THREE.AmbientLight;
+  private hemi!: THREE.HemisphereLight;
+  private keyLight!: THREE.DirectionalLight;
+  private scheme: Record<string, number> = CPK_COLORS;
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -60,6 +66,10 @@ export class World {
 
     // Lights setup
     const { ambient, hemi, keyLight, fillLight, backLight } = createLights();
+    this.ambient = ambient;
+    this.hemi = hemi;
+    this.keyLight = keyLight;
+    keyLight.castShadow = true;
     this.scene.add(ambient, hemi, keyLight, fillLight, backLight);
     // keyLight.position.copy(this.camera.position);
 
@@ -70,6 +80,13 @@ export class World {
   }
 
   private async init() {
+    this.gui
+      .add(this as any, "theme", ["dark", "light"])
+      .name("Theme")
+      .onChange((value: "dark" | "light") => {
+        this.setTheme(value);
+      });
+
     await this.createWorldObjects();
 
     this.gui
@@ -80,10 +97,10 @@ export class World {
       });
 
     this.gui
-      .add(this as any, "theme", ["dark", "light"])
-      .name("Theme")
-      .onChange((value: "dark" | "light") => {
-        this.setTheme(value);
+      .add(this as any, "colorScheme", ["cpk", "elemental", "custom"])
+      .name("Color Scheme")
+      .onChange((value: "cpk" | "elemental" | "custom") => {
+        this.setColorScheme(value);
       });
 
     window.addEventListener("pointerdown", this.onPointerDown.bind(this));
@@ -109,11 +126,11 @@ export class World {
 
       const result = await parseWithMolstar(file);
 
-      const atoms = result.atoms;
+      this.atoms = result.atoms;
       const bonds = result.bonds;
 
-      const positions = atomsToFloat32(atoms);
-      const elements = atoms.map((a) => a.element);
+      const positions = atomsToFloat32(this.atoms);
+      const elements = this.atoms.map((a) => a.element);
 
       // console.log("Parsed Atoms:", atoms);
       console.log("Elements:", elements);
@@ -123,7 +140,7 @@ export class World {
       // this.loop.updatables.push(atomRenderer);
       this.gui.add(this.atomRenderer.mesh, "visible").name("Show Atoms");
 
-      this.bondRenderer = new BondRenderer(atoms, bonds);
+      this.bondRenderer = new BondRenderer(this.atoms, bonds);
       this.scene.add(this.bondRenderer.mesh);
       this.gui.add(this.bondRenderer.mesh, "visible").name("Show Bonds");
 
@@ -137,7 +154,7 @@ export class World {
       this.controls.target.set(0, 0, 0);
       this.controls.update();
 
-      console.log(`Loaded ${atoms.length} atoms`);
+      console.log(`Loaded ${this.atoms.length} atoms`);
 
       this.setRepresentation("spacefill");
     } catch (error) {
@@ -177,7 +194,7 @@ export class World {
     if (this.selectedAtom !== null) {
       const prev = this.selectedAtom;
       const element = this.elements[prev];
-      color.setHex(CPK_COLORS[element] ?? 0xffffff);
+      color.setHex(this.scheme[element] ?? 0xffffff);
       mesh.setColorAt(prev, color);
     }
 
@@ -202,7 +219,7 @@ export class World {
     if (mode === "ball-stick") {
       this.atomRenderer.mesh.visible = true;
       this.bondRenderer.mesh.visible = true;
-      this.atomRenderer.setScale(0.25);
+      this.atomRenderer.setScale(0.3);
     }
   }
 
@@ -211,11 +228,40 @@ export class World {
 
     if (mode === "dark") {
       this.scene.background = new THREE.Color(0x202020);
+
+      this.ambient.intensity = 0.4;
+      this.hemi.intensity = 0.5;
+      this.keyLight.intensity = 1.2;
     }
 
     if (mode === "light") {
-      this.scene.background = new THREE.Color(0xf5f5f5);
+      this.scene.background = new THREE.Color(0xe8eef5);
+      this.ambient.intensity = 0.4;
+      this.hemi.intensity = 0.5;
+      this.keyLight.intensity = 1.2;
     }
+  }
+
+  setColorScheme(mode: "cpk" | "elemental" | "custom") {
+    this.colorScheme = mode;
+
+    // let scheme: Record<string, number>;
+
+    if (mode === "elemental") {
+      this.scheme = ELEMENT_COLORS;
+    } else if (mode === "custom") {
+      this.scheme = {
+        C: 0xffffff, // white
+        O: 0xff00ff, // magenta
+        N: 0x00ffff, // cyan
+        S: 0xffff00, // yellow
+      };
+    } else {
+      this.scheme = CPK_COLORS;
+    }
+
+    this.atomRenderer.setColorScheme(this.elements, this.scheme);
+    this.bondRenderer.updateColors(this.atoms, this.scheme);
   }
 
   start() {

@@ -11,6 +11,8 @@ export class AtomRenderer {
     // const material = new THREE.MeshStandardMaterial({ color: 0x00ffcc })
     const material = new THREE.MeshStandardMaterial({
       // vertexColors: true,
+      roughness: 0.5,
+      // metalness: 0.0,
     });
 
     this.mesh = new THREE.InstancedMesh(geometry, material, atomCount);
@@ -28,14 +30,15 @@ export class AtomRenderer {
       const element = elements[i].toUpperCase();
 
       // const radius = ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT
-      const radius = (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
+      const radius =
+        (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
       const col = CPK_COLORS[element] ?? CPK_COLORS.DEFAULT;
 
-     // position
+      // position
       position.set(
         positions[i * 3],
         positions[i * 3 + 1],
-        positions[i * 3 + 2]
+        positions[i * 3 + 2],
       );
 
       // scale
@@ -51,25 +54,37 @@ export class AtomRenderer {
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
-     this.mesh.instanceColor!.needsUpdate = true;
+    this.mesh.instanceColor!.needsUpdate = true;
 
     // Important for correct rendering bounds
     this.mesh.computeBoundingSphere();
   }
 
   setScale(radius: number) {
-  const dummy = new THREE.Object3D();
+    const dummy = new THREE.Object3D();
 
-  for (let i = 0; i < this.mesh.count; i++) {
-    this.mesh.getMatrixAt(i, dummy.matrix);
-    dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
+    for (let i = 0; i < this.mesh.count; i++) {
+      this.mesh.getMatrixAt(i, dummy.matrix);
+      dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
 
-    dummy.scale.setScalar(radius);
-    dummy.updateMatrix();
+      dummy.scale.setScalar(radius);
+      dummy.updateMatrix();
 
-    this.mesh.setMatrixAt(i, dummy.matrix);
+      this.mesh.setMatrixAt(i, dummy.matrix);
+    }
+
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  this.mesh.instanceMatrix.needsUpdate = true;
-}
+  setColorScheme(elements: string[], scheme: Record<string, number>) {
+    const color = new THREE.Color();
+
+    for (let i = 0; i < elements.length; i++) {
+      const hex = scheme[elements[i]] ?? 0xff00ff;
+      color.setHex(hex);
+      this.mesh.setColorAt(i, color);
+    }
+
+    this.mesh.instanceColor!.needsUpdate = true;
+  }
 }

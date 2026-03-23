@@ -8,5 +8,6 @@ export function createRenderer() {
   // Enabling WebXR
   renderer.xr.enabled = true;
 
+  renderer.shadowMap.enabled = true;
   return renderer;
 }
