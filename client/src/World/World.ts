@@ -14,6 +14,8 @@ import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
 import { computeCentroid } from "../utils/computeCentroid";
 import { parseWithMolstar } from "../molstar/molstarParser";
+import { CPK_COLORS } from "../utils/elementProperties";
+
 // import { AtomCloud } from "../components/AtomCloud";
 
 export class World {
@@ -23,6 +25,15 @@ export class World {
   private loop: Loop;
   private controls: OrbitControls;
   private gui: GUI;
+  private raycaster = new THREE.Raycaster();
+  private mouse = new THREE.Vector2();
+
+  private atomRenderer!: AtomRenderer;
+  private bondRenderer!: BondRenderer;
+  private elements: string[] = [];
+
+  private selectedAtom: number | null = null;
+  private representation: "spacefill" | "ball-stick" = "spacefill";
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -59,6 +70,7 @@ export class World {
 
   private async init() {
     await this.createWorldObjects();
+    window.addEventListener("pointerdown", this.onPointerDown.bind(this));
   }
 
   private async createWorldObjects() {
@@ -90,18 +102,20 @@ export class World {
       // console.log("Parsed Atoms:", atoms);
       console.log("Elements:", elements);
 
-      const atomRenderer = new AtomRenderer(positions, elements);
-      this.scene.add(atomRenderer.mesh);
+      this.atomRenderer = new AtomRenderer(positions, elements);
+      this.scene.add(this.atomRenderer.mesh);
       // this.loop.updatables.push(atomRenderer);
-      this.gui.add(atomRenderer.mesh, "visible").name("Show Atoms");
+      this.gui.add(this.atomRenderer.mesh, "visible").name("Show Atoms");
 
-      const bondRenderer = new BondRenderer(atoms, bonds);
-      this.scene.add(bondRenderer.mesh);
-      this.gui.add(bondRenderer.mesh, "visible").name("Show Bonds");
+      this.bondRenderer = new BondRenderer(atoms, bonds);
+      this.scene.add(this.bondRenderer.mesh);
+      this.gui.add(this.bondRenderer.mesh, "visible").name("Show Bonds");
+
+      this.elements = elements;
 
       const center = computeCentroid(positions);
-      atomRenderer.mesh.position.sub(center);
-      bondRenderer.mesh.position.sub(center);
+      this.atomRenderer.mesh.position.sub(center);
+      this.bondRenderer.mesh.position.sub(center);
 
       //orbit controls target to center
       this.controls.target.set(0, 0, 0);
@@ -111,7 +125,51 @@ export class World {
     } catch (error) {
       console.error("Error loading PDB file:", error);
     }
+  }
 
+  private onPointerDown(event: PointerEvent) {
+    this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+    this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+
+    const intersects = this.raycaster.intersectObject(this.atomRenderer.mesh);
+
+    if (intersects.length > 0) {
+      const intersection = intersects[0];
+
+      if (
+        intersection.object === this.atomRenderer.mesh &&
+        intersection.instanceId !== undefined
+      ) {
+        this.onAtomSelected(intersection.instanceId);
+      }
+    }
+  }
+
+  private onAtomSelected(index: number) {
+    this.highlightAtom(index);
+  }
+
+  private highlightAtom(index: number) {
+    const mesh = this.atomRenderer.mesh;
+    const color = new THREE.Color();
+
+    // reset previous
+    if (this.selectedAtom !== null) {
+      const prev = this.selectedAtom;
+      const element = this.elements[prev];
+      color.setHex(CPK_COLORS[element] ?? 0xffffff);
+      mesh.setColorAt(prev, color);
+    }
+
+    // highlight new
+    color.setHex(0xffff00);
+    mesh.setColorAt(index, color);
+
+    mesh.instanceColor!.needsUpdate = true;
+
+    this.selectedAtom = index;
   }
 
   start() {
