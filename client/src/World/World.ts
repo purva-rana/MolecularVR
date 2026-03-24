@@ -34,13 +34,12 @@ export class World {
   private atoms: Atom[] = [];
 
   private selectedAtom: number | null = null;
-  // private representation: "spacefill" | "ball-stick" = "spacefill";
-  // private theme: "dark" | "light" = "dark";
-  // private colorScheme: "cpk" | "elemental" | "custom" = "cpk";
+
   private ambient!: THREE.AmbientLight;
   private hemi!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
   private scheme: Record<string, number> = CPK_COLORS;
+  private infoPanel!: HTMLDivElement;
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -73,6 +72,19 @@ export class World {
     this.scene.add(ambient, hemi, keyLight, fillLight, backLight);
     // keyLight.position.copy(this.camera.position);
 
+    this.infoPanel = document.createElement("div");
+
+    this.infoPanel.style.position = "absolute";
+    this.infoPanel.style.bottom = "20px";
+    this.infoPanel.style.left = "20px";
+    this.infoPanel.style.padding = "8px 12px";
+    this.infoPanel.style.background = "rgba(0,0,0,0.6)";
+    this.infoPanel.style.color = "white";
+    this.infoPanel.style.fontFamily = "monospace";
+    this.infoPanel.style.borderRadius = "6px";
+    this.infoPanel.style.display = "none";
+
+    document.body.appendChild(this.infoPanel);
     // Window Resizer
     window.addEventListener("resize", () => this.onResize());
 
@@ -106,12 +118,6 @@ export class World {
     window.addEventListener("pointerdown", this.handlePointerDown);
   }
 
-  private uiState = {
-    theme: "dark",
-    representation: "spacefill",
-    colorScheme: "cpk",
-  };
-
   private async createWorldObjects() {
     // Creating Cube
     const cube = new Cube();
@@ -121,14 +127,14 @@ export class World {
     this.gui.add(cube.mesh, "visible").name("Show Cube");
 
     try {
-      const response = await fetch("/1UBQ.pdb");
+      const response = await fetch("abeta_10ns.gro");
       if (!response.ok) throw new Error("Failed to load");
 
       // const pdbText = await response.text();
       // const atoms = parsePDB(pdbText);
 
       const blob = await response.blob();
-      const file = new File([blob], "1UBQ.pdb");
+      const file = new File([blob], "abeta_10ns.gro");
 
       const result = await parseWithMolstar(file);
 
@@ -193,7 +199,29 @@ export class World {
   }
 
   private onAtomSelected(index: number) {
+    if (this.selectedAtom === index) {
+      this.clearSelection();
+      return;
+    }
     this.highlightAtom(index);
+  }
+
+  private clearSelection() {
+    if (this.selectedAtom === null) return;
+
+    const mesh = this.atomRenderer.mesh;
+    const color = new THREE.Color();
+
+    const prev = this.selectedAtom;
+    const element = this.atoms[prev].element;
+
+    color.setHex(this.scheme[element] ?? 0xffffff);
+    mesh.setColorAt(prev, color);
+
+    mesh.instanceColor!.needsUpdate = true;
+
+    this.selectedAtom = null;
+    this.infoPanel.style.display = "none";
   }
 
   private highlightAtom(index: number) {
@@ -215,7 +243,16 @@ export class World {
     mesh.instanceColor!.needsUpdate = true;
 
     this.selectedAtom = index;
+    const atom = this.atoms[index];
+    this.infoPanel.textContent = `Atom ${index}: ${atom.element}`;
+    this.infoPanel.style.display = "block";
   }
+
+  private uiState = {
+    theme: "dark",
+    representation: "spacefill",
+    colorScheme: "cpk",
+  };
 
   private setRepresentation(mode: "spacefill" | "ball-stick") {
     this.uiState.representation = mode;
@@ -260,6 +297,7 @@ export class World {
       this.scheme = {
         C: 0xe0e0e0, // white
         O: 0xff00ff, // magenta
+        H: 0x1a8ed0, // green
         N: 0x00ffff, // cyan
         S: 0xffff00, // yellow
       };
