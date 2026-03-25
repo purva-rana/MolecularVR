@@ -40,6 +40,7 @@ export class World {
   private keyLight!: THREE.DirectionalLight;
   private scheme: Record<string, number> = CPK_COLORS;
   private infoPanel!: HTMLDivElement;
+  private moleculeGroup!: THREE.Group;
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -87,6 +88,25 @@ export class World {
     document.body.appendChild(this.infoPanel);
     // Window Resizer
     window.addEventListener("resize", () => this.onResize());
+
+    window.addEventListener("keydown", (e) => {
+      if (!this.moleculeGroup) return;
+
+      const speed = 0.05;
+
+      if (e.key === "ArrowUp") {
+        this.moleculeGroup.rotation.x -= speed;
+      }
+      if (e.key === "ArrowDown") {
+        this.moleculeGroup.rotation.x += speed;
+      }
+      if (e.key === "ArrowLeft") {
+        this.moleculeGroup.rotation.y -= speed;
+      }
+      if (e.key === "ArrowRight") {
+        this.moleculeGroup.rotation.y += speed;
+      }
+    });
 
     this.init();
   }
@@ -148,23 +168,31 @@ export class World {
       // console.log("Elements:", elements);
 
       this.atomRenderer = new AtomRenderer(positions, elements);
-      this.scene.add(this.atomRenderer.mesh);
-      // this.loop.updatables.push(atomRenderer);
-      this.gui.add(this.atomRenderer.mesh, "visible").name("Show Atoms");
-
       this.bondRenderer = new BondRenderer(this.atoms, bonds);
-      this.scene.add(this.bondRenderer.mesh);
-      this.gui.add(this.bondRenderer.mesh, "visible").name("Show Bonds");
+      // this.scene.add(this.atomRenderer.mesh);
+      // this.loop.updatables.push(atomRenderer);
 
+      this.moleculeGroup = new THREE.Group();
+      // this.moleculeGroup.rotation.order = "YXZ";
+
+      this.moleculeGroup.add(this.atomRenderer.mesh);
+      this.moleculeGroup.add(this.bondRenderer.mesh);
+
+      this.scene.add(this.moleculeGroup);
+
+      this.gui.add(this.atomRenderer.mesh, "visible").name("Show Atoms");
+      this.gui.add(this.bondRenderer.mesh, "visible").name("Show Bonds");
       // this.elements = elements;
 
       const center = computeCentroid(positions);
+      // this.moleculeGroup.position.sub(center);
       this.atomRenderer.mesh.position.sub(center);
       this.bondRenderer.mesh.position.sub(center);
 
       //orbit controls target to center
       this.controls.target.set(0, 0, 0);
       this.controls.update();
+      console.log(this.moleculeGroup.position);
 
       console.log(`Loaded ${this.atoms.length} atoms`);
 
@@ -184,7 +212,7 @@ export class World {
 
     this.raycaster.setFromCamera(this.mouse, this.camera);
 
-    const intersects = this.raycaster.intersectObject(this.atomRenderer.mesh);
+    const intersects = this.raycaster.intersectObject(this.moleculeGroup, true);
 
     if (intersects.length > 0) {
       const intersection = intersects[0];
