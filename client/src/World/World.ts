@@ -40,6 +40,7 @@ export class World {
   private keyLight!: THREE.DirectionalLight;
   private scheme: Record<string, number> = CPK_COLORS;
   private infoPanel!: HTMLDivElement;
+  private fullscreenBtn!: HTMLButtonElement;
   private moleculeGroup!: THREE.Group;
 
   constructor(container: HTMLElement) {
@@ -73,23 +74,12 @@ export class World {
     this.scene.add(ambient, hemi, keyLight, fillLight, backLight);
     // keyLight.position.copy(this.camera.position);
 
-    this.infoPanel = document.createElement("div");
-
-    this.infoPanel.style.position = "absolute";
-    this.infoPanel.style.bottom = "20px";
-    this.infoPanel.style.left = "20px";
-    this.infoPanel.style.padding = "8px 12px";
-    this.infoPanel.style.background = "rgba(0,0,0,0.6)";
-    this.infoPanel.style.color = "white";
-    this.infoPanel.style.fontFamily = "monospace";
-    this.infoPanel.style.borderRadius = "6px";
-    this.infoPanel.style.display = "none";
-
-    document.body.appendChild(this.infoPanel);
     // Window Resizer
     window.addEventListener("resize", () => this.onResize());
 
     window.addEventListener("keydown", (e) => {
+      if (e.key === "f") this.toggleFullscreen();
+
       if (!this.moleculeGroup) return;
 
       const speed = 0.05;
@@ -112,6 +102,39 @@ export class World {
   }
 
   private async init() {
+    await this.createWorldObjects();
+    this.infoPanel = document.createElement("div");
+
+    this.infoPanel.style.position = "absolute";
+    this.infoPanel.style.bottom = "20px";
+    this.infoPanel.style.left = "20px";
+    this.infoPanel.style.padding = "8px 12px";
+    this.infoPanel.style.background = "rgba(0,0,0,0.6)";
+    this.infoPanel.style.color = "white";
+    this.infoPanel.style.fontFamily = "monospace";
+    this.infoPanel.style.borderRadius = "6px";
+    this.infoPanel.style.display = "none";
+
+    document.body.appendChild(this.infoPanel);
+
+    this.fullscreenBtn = document.createElement("button");
+    this.fullscreenBtn.textContent = document.fullscreenElement ? "Exit Fullscreen" : "Enter Fullscreen";
+
+    this.fullscreenBtn.style.position = "absolute";
+    this.fullscreenBtn.style.top = "20px";
+    this.fullscreenBtn.style.left = "20px";
+    this.fullscreenBtn.style.padding = "8px 12px";
+    this.fullscreenBtn.style.background = "rgba(0,0,0,0.6)";
+    this.fullscreenBtn.style.color = "white";
+    this.fullscreenBtn.style.fontFamily = "monospace";
+    this.fullscreenBtn.style.border = "none";
+    this.fullscreenBtn.style.borderRadius = "6px";
+    this.fullscreenBtn.style.zIndex = "1000";
+
+    this.fullscreenBtn.onclick = () => this.toggleFullscreen();
+
+    document.body.appendChild(this.fullscreenBtn);
+
     this.gui
       .add(this.uiState, "theme", ["dark", "light"])
       .name("Theme")
@@ -119,7 +142,6 @@ export class World {
         this.setTheme(value);
       });
 
-    await this.createWorldObjects();
 
     this.gui
       .add(this.uiState, "representation", ["spacefill", "ball-stick"])
@@ -338,6 +360,20 @@ export class World {
       this.scheme,
     );
     this.bondRenderer.updateColors(this.atoms, this.scheme);
+  }
+
+  toggleFullscreen() {
+    const elem = document.documentElement;
+
+    if (!document.fullscreenElement) {
+      this.fullscreenBtn.textContent = "Exit Fullscreen";
+      elem.requestFullscreen().catch((err) => {
+        console.error("Fullscreen error:", err);
+      });
+    } else {
+      this.fullscreenBtn.textContent = "Enter Fullscreen";
+      document.exitFullscreen();
+    }
   }
 
   start() {
