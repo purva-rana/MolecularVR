@@ -7,6 +7,7 @@ import { createRenderer } from "./systems/renderer";
 import { createLights } from "./systems/lights";
 import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { UIManager } from "../ui/UIManager";
 
 import { Cube } from "../components/Cube";
 import { atomsToFloat32, type Atom } from "../utils/pdbParser";
@@ -39,6 +40,7 @@ export class World {
   private hemi!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
   private scheme: Record<string, number> = CPK_COLORS;
+  private ui!: UIManager;
   private infoPanel!: HTMLDivElement;
   private fullscreenBtn!: HTMLButtonElement;
   private moleculeGroup!: THREE.Group;
@@ -56,6 +58,8 @@ export class World {
 
     //gui
     this.gui = new GUI({ title: "MolecularVR Controls" });
+    //ui manager
+    this.ui = new UIManager(container);
 
     this.loop = new Loop(this.camera, this.scene, this.renderer);
 
@@ -103,45 +107,16 @@ export class World {
 
   private async init() {
     await this.createWorldObjects();
-    this.infoPanel = document.createElement("div");
 
-    this.infoPanel.style.position = "absolute";
-    this.infoPanel.style.bottom = "20px";
-    this.infoPanel.style.left = "20px";
-    this.infoPanel.style.padding = "8px 12px";
-    this.infoPanel.style.background = "rgba(0,0,0,0.6)";
-    this.infoPanel.style.color = "white";
-    this.infoPanel.style.fontFamily = "monospace";
-    this.infoPanel.style.borderRadius = "6px";
-    this.infoPanel.style.display = "none";
-
-    document.body.appendChild(this.infoPanel);
-
-    this.fullscreenBtn = document.createElement("button");
-    this.fullscreenBtn.textContent = document.fullscreenElement ? "Exit Fullscreen" : "Enter Fullscreen";
-
-    this.fullscreenBtn.style.position = "absolute";
-    this.fullscreenBtn.style.top = "20px";
-    this.fullscreenBtn.style.left = "20px";
-    this.fullscreenBtn.style.padding = "8px 12px";
-    this.fullscreenBtn.style.background = "rgba(0,0,0,0.6)";
-    this.fullscreenBtn.style.color = "white";
-    this.fullscreenBtn.style.fontFamily = "monospace";
-    this.fullscreenBtn.style.border = "none";
-    this.fullscreenBtn.style.borderRadius = "6px";
-    this.fullscreenBtn.style.zIndex = "1000";
-
-    this.fullscreenBtn.onclick = () => this.toggleFullscreen();
-
-    document.body.appendChild(this.fullscreenBtn);
-
+    this.fullscreenBtn = this.ui.createFullscreenButton(() => this.toggleFullscreen());
+    this.infoPanel = this.ui.createInfoPanel();
+    
     this.gui
       .add(this.uiState, "theme", ["dark", "light"])
       .name("Theme")
       .onChange((value: "dark" | "light") => {
         this.setTheme(value);
       });
-
 
     this.gui
       .add(this.uiState, "representation", ["spacefill", "ball-stick"])
@@ -294,7 +269,7 @@ export class World {
 
     this.selectedAtom = index;
     const atom = this.atoms[index];
-    this.infoPanel.textContent = `Atom ${index}: ${atom.element}`;
+    this.infoPanel.textContent = `Element ${index}: ${atom.element}`;
     this.infoPanel.style.display = "block";
   }
 
