@@ -11,7 +11,7 @@ export function getFileExtension(filename: string): string | undefined {
   return filename.split(".").pop()?.toLowerCase();
 }
 
-export function getTrajectoryFormat(ext?: string) {
+export function getTopologyFormat(ext?: string) {
   switch (ext) {
     case "pdb":
       return "pdb";
@@ -30,6 +30,22 @@ export function getTrajectoryFormat(ext?: string) {
       return "mol2";
     default:
       throw new Error(`Unsupported format: ${ext}`);
+  }
+}
+
+export function getCoordinateFormat(ext?: string) {
+  switch (ext) {
+    case "xtc":
+      return "xtc";
+    case "dcd":
+      return "dcd";
+    case "trr":
+      return "trr";
+    case "nc":
+    case "nctraj":
+      return "nctraj";
+    default:
+      throw new Error(`Unsupported trajectory format: ${ext}`);
   }
 }
 
@@ -84,7 +100,7 @@ export function extractAtoms(structure: any): { atoms: Atom[]; bonds: Bond[] } {
   };
 }
 
-
+/* The above function is a more direct way to extract atoms and bonds from the structure object, without relying on the units and their bonds. It accesses the atomic hierarchy directly to get the atom positions and types, and then checks for the presence of bonds in the hierarchy to extract them if available. It should be more robust across different structures. */
 export function extractAtomsAndBonds(structure: any) {
 
   const s = structure;

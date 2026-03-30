@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from "uuid";
 
 import {
   getFileExtension,
-  getTrajectoryFormat,
+  getTopologyFormat,
   isBinaryFormat,
   extractAtomsAndBonds,
 } from "./molstarUtils";
@@ -43,7 +43,7 @@ export async function parseWithMolstar( file: File,): Promise<{
     isBinary: isBinaryFormat(ext),
   });
 
-  const format = getTrajectoryFormat(ext);
+  const format = getTopologyFormat(ext);
   const trajectory = await plugin.builders.structure.parseTrajectory(
     data.data.ref,
     format,

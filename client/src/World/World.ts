@@ -9,13 +9,17 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { UIManager } from "../ui/UIManager";
 
-import { Cube } from "../components/Cube";
-import { atomsToFloat32, type Atom } from "../utils/pdbParser";
+// import { Cube } from "../components/Cube";
+import { atomsToFloat32 } from "../utils/pdbParser";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
 import { computeCentroid } from "../utils/computeCentroid";
 import { parseWithMolstar } from "../molstar/molstarParser";
+import type { Atom, Bond } from "../molstar/molstarUtils";
 import { ELEMENT_COLORS, CPK_COLORS } from "../utils/elementProperties";
+// import { TrajectoryController } from "../utils/trajectoryController";
+// import { parseTopologyAndTrajectory } from "../molstar/molstarTrajectory";
+// import { extractFrames } from "../molstar/extractFrames";
 
 // import { AtomCloud } from "../components/AtomCloud";
 
@@ -29,21 +33,25 @@ export class World {
   private raycaster = new THREE.Raycaster();
   private mouse = new THREE.Vector2();
 
+  private moleculeGroup!: THREE.Group;
+  private atoms: Atom[] = [];
+  private bonds: Bond[] = [];
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
   // private elements: string[] = [];
-  private atoms: Atom[] = [];
-
   private selectedAtom: number | null = null;
 
   private ambient!: THREE.AmbientLight;
   private hemi!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
+
   private scheme: Record<string, number> = CPK_COLORS;
   private ui!: UIManager;
   private infoPanel!: HTMLDivElement;
   private fullscreenBtn!: HTMLButtonElement;
-  private moleculeGroup!: THREE.Group;
+
+  // private trajectoryController!: TrajectoryController;
+  // private frames: Float32Array[] = [];
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -108,9 +116,11 @@ export class World {
   private async init() {
     await this.createWorldObjects();
 
-    this.fullscreenBtn = this.ui.createFullscreenButton(() => this.toggleFullscreen());
+    this.fullscreenBtn = this.ui.createFullscreenButton(() =>
+      this.toggleFullscreen(),
+    );
     this.infoPanel = this.ui.createInfoPanel();
-    
+
     this.gui
       .add(this.uiState, "theme", ["dark", "light"])
       .name("Theme")
@@ -136,36 +146,51 @@ export class World {
   }
 
   private async createWorldObjects() {
+    // const exitButtonGeometry = new THREE.PlaneGeometry(0.2, 0.1);
+    // const exitButtonMaterial = new THREE.MeshBasicMaterial({color: 0xff0000})
+    // const exitButton = new THREE.Mesh(exitButtonGeometry, exitButtonMaterial);
+
+    // exitButton.position.set(0, 1.5, -1.5);
+    // exitButton.visible = false;
+    // this.scene.add(exitButton);
+
+    // this.renderer.xr.addEventListener('sessionstart', ()=> {exitButton.visible = true});
+    // this.renderer.xr.addEventListener('sessionend', ()=> {exitButton.visible = false});
     // Creating Cube
-    const cube = new Cube();
-    cube.mesh.position.set(0, 1.6, -2);
-    this.scene.add(cube.mesh);
-    this.loop.updatables.push(cube);
-    this.gui.add(cube.mesh, "visible").name("Show Cube");
+    // const cube = new Cube();
+    // cube.mesh.position.set(0, 1.6, -2);
+    // this.scene.add(cube.mesh);
+    // this.loop.updatables.push(cube);
+    // this.gui.add(cube.mesh, "visible").name("Show Cube");
 
     try {
-      const response = await fetch("abeta_10ns.gro");
-      if (!response.ok) throw new Error("Failed to load");
+      const topologyFile = await fetch("1UBQ.cif");
+      if (!topologyFile.ok) throw new Error("Failed to load");
 
-      // const pdbText = await response.text();
-      // const atoms = parsePDB(pdbText);
+      const topologyBlob = await topologyFile.blob();
+      const topologyFileObj = new File([topologyBlob], "1UBQ.cif");
 
-      const blob = await response.blob();
-      const file = new File([blob], "abeta_10ns.gro");
+      // const trajectoryFile = await fetch("abeta_10ns.xtc");
+      // if (!trajectoryFile.ok) throw new Error("Failed to load");
 
-      const result = await parseWithMolstar(file);
+      // const trajectoryBlob = await trajectoryFile.blob();
+      // const trajectoryFileObj = new File([trajectoryBlob], "abeta_10ns.xtc");
 
+      // const { atoms, bonds, trajectory } = await parseTopologyAndTrajectory(
+      //   topologyFileObj,
+      //   trajectoryFileObj,
+      // );
+      // this.atoms = atoms;
+      // this.bonds = bonds;
+
+      const result = await parseWithMolstar(topologyFileObj);
       this.atoms = result.atoms;
-      const bonds = result.bonds;
+      this.bonds = result.bonds;
 
       const positions = atomsToFloat32(this.atoms);
       const elements = this.atoms.map((a) => a.element);
-
-      // console.log("Parsed Atoms:", atoms);
-      // console.log("Elements:", elements);
-
       this.atomRenderer = new AtomRenderer(positions, elements);
-      this.bondRenderer = new BondRenderer(this.atoms, bonds);
+      this.bondRenderer = new BondRenderer(this.atoms, this.bonds);
       // this.scene.add(this.atomRenderer.mesh);
       // this.loop.updatables.push(atomRenderer);
 
@@ -181,6 +206,20 @@ export class World {
       this.gui.add(this.bondRenderer.mesh, "visible").name("Show Bonds");
       // this.elements = elements;
 
+      /*this.frames = extractFrames(trajectory);
+      this.trajectoryController = new TrajectoryController(
+        this.frames,
+        this.atomRenderer.mesh,
+      );
+
+      this.loop.updatables.push({
+        update: () => this.trajectoryController.update(),
+      });
+
+      this.gui.add({ play: () => this.trajectoryController.play() }, "play");
+      this.gui.add({ pause: () => this.trajectoryController.pause() }, "pause");
+      */
+
       const center = computeCentroid(positions);
       // this.moleculeGroup.position.sub(center);
       this.atomRenderer.mesh.position.sub(center);
@@ -195,7 +234,19 @@ export class World {
 
       this.setRepresentation("spacefill");
     } catch (error) {
-      console.error("Error loading PDB file:", error);
+      console.error("Error loading topology file:", error);
+    }
+  }
+
+  private async exitXR() {
+    const session = this.renderer.xr.getSession();
+    if (session) {
+      try {
+        await session.end();
+        console.log("XR session ended successfully");
+      } catch (error) {
+        console.log("Error ending XR session: ", error);
+      }
     }
   }
 
