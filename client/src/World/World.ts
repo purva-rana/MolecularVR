@@ -29,7 +29,6 @@ export class World {
   private hemi!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
 
-  private scheme: Record<string, number> = CPK_COLORS;
   private ui!: UIManager;
   private infoPanel!: HTMLDivElement;
   private fullscreenBtn!: HTMLButtonElement;
@@ -70,26 +69,26 @@ export class World {
     // Window Resizer
     window.addEventListener("resize", () => this.onResize());
 
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "f") this.toggleFullscreen();
+    // window.addEventListener("keydown", (e) => {
+    //   if (e.key === "f") this.toggleFullscreen();
 
-      if (!this.moleculeGroup) return;
+    //   if (!this.moleculeGroup) return;
 
-      const speed = 0.05;
+    //   const speed = 0.05;
 
-      if (e.key === "ArrowUp") {
-        this.moleculeGroup.rotation.x -= speed;
-      }
-      if (e.key === "ArrowDown") {
-        this.moleculeGroup.rotation.x += speed;
-      }
-      if (e.key === "ArrowLeft") {
-        this.moleculeGroup.rotation.y -= speed;
-      }
-      if (e.key === "ArrowRight") {
-        this.moleculeGroup.rotation.y += speed;
-      }
-    });
+    //   if (e.key === "ArrowUp") {
+    //     this.moleculeGroup.rotation.x -= speed;
+    //   }
+    //   if (e.key === "ArrowDown") {
+    //     this.moleculeGroup.rotation.x += speed;
+    //   }
+    //   if (e.key === "ArrowLeft") {
+    //     this.moleculeGroup.rotation.y -= speed;
+    //   }
+    //   if (e.key === "ArrowRight") {
+    //     this.moleculeGroup.rotation.y += speed;
+    //   }
+    // });
 
     this.init();
   }
@@ -127,7 +126,7 @@ export class World {
       this.toggleFullscreen(),
     );
     this.infoPanel = this.ui.createInfoPanel();
-    /*
+
     this.gui
       .add(this.uiState, "theme", ["dark", "light"])
       .name("Theme")
@@ -139,18 +138,26 @@ export class World {
       .add(this.uiState, "representation", ["spacefill", "ball-stick"])
       .name("Representation")
       .onChange((value: "spacefill" | "ball-stick") => {
-        this.setRepresentation(value);
+        this.moleculeController.setRepresentation(value);
       });
 
     this.gui
       .add(this.uiState, "colorScheme", ["cpk", "elemental", "custom"])
       .name("Color Scheme")
       .onChange((value: "cpk" | "elemental" | "custom") => {
-        this.setColorScheme(value);
+        this.moleculeController.setColorScheme(value);
       });
 
-    window.addEventListener("pointerdown", this.handlePointerDown);
-    */
+    this.gui.add({ atoms: true }, "atoms").onChange((v: boolean) => {
+      this.moleculeController.setVisibility("atoms", v);
+    });
+
+    this.gui.add({ bonds: true }, "bonds").onChange((v: boolean) => {
+      this.moleculeController.setVisibility("bonds", v);
+    });
+
+    // window.addEventListener("pointerdown", this.handlePointerDown);
+
     const cube = new Cube();
     cube.mesh.position.set(0, 1.6, -2);
     this.scene.add(cube.mesh);
@@ -170,24 +177,11 @@ export class World {
     }
   }
 
-  /*private uiState = {
+  private uiState = {
     theme: "dark",
     representation: "spacefill",
     colorScheme: "cpk",
   };
-
-  private setRepresentation(mode: "spacefill" | "ball-stick") {
-    this.uiState.representation = mode;
-
-    this.atomRenderer.mesh.visible = true;
-    this.bondRenderer.mesh.visible = mode === "ball-stick";
-
-    if (mode === "spacefill") {
-      this.atomRenderer.setScale(0.8);
-    } else if (mode === "ball-stick") {
-      this.atomRenderer.setScale(0.3);
-    }
-  }
 
   setTheme(mode: "dark" | "light") {
     this.uiState.theme = mode;
@@ -207,33 +201,6 @@ export class World {
       this.keyLight.intensity = 1.5;
     }
   }
-
-  setColorScheme(mode: "cpk" | "elemental" | "custom") {
-    this.uiState.colorScheme = mode;
-
-    // let scheme: Record<string, number>;
-    // this.scheme = {};
-    if (mode === "elemental") {
-      this.scheme = ELEMENT_COLORS;
-    } else if (mode === "custom") {
-      this.scheme = {
-        C: 0xe0e0e0, // white
-        O: 0xff00ff, // magenta
-        H: 0x1a8ed0, // green
-        N: 0x00ffff, // cyan
-        S: 0xffff00, // yellow
-      };
-    } else {
-      this.scheme = CPK_COLORS;
-    }
-
-    this.atomRenderer.setColorScheme(
-      this.atoms.map((a) => a.element),
-      this.scheme,
-    );
-    this.bondRenderer.updateColors(this.atoms, this.scheme);
-  }
-  */
 
   toggleFullscreen() {
     const elem = document.documentElement;
