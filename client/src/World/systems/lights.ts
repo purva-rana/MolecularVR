@@ -19,9 +19,9 @@ export function createLights() {
   backLight.position.set(5, -3, -5);
 
 
-  const lighthelper1 = new THREE.DirectionalLightHelper(keyLight, 2);
-  const lighthelper2 = new THREE.DirectionalLightHelper(fillLight, 3);
-  const lighthelper3 = new THREE.DirectionalLightHelper(backLight, 1);
+  // const lighthelper1 = new THREE.DirectionalLightHelper(keyLight, 2);
+  // const lighthelper2 = new THREE.DirectionalLightHelper(fillLight, 3);
+  // const lighthelper3 = new THREE.DirectionalLightHelper(backLight, 1);
 
   // const lighthelper = new THREE.DirectionalLightHelper(backLight, 2);
   // scene.add(lighthelper);
@@ -30,5 +30,5 @@ export function createLights() {
   // fillLight.color.set(0x99bbff); // slight blue
   // backLight.color.set(0xffddaa);
 
-  return { ambient, hemi ,keyLight, fillLight, backLight, lighthelper1, lighthelper2, lighthelper3 };
+  return { ambient, hemi ,keyLight, fillLight, backLight };
 }
