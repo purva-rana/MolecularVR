@@ -143,3 +143,16 @@ export function extractAtomsAndBonds(structure: any) {
 
   return { atoms, bonds };
 }
+
+export function atomsToFloat32(atoms: Atom[]): Float32Array {
+  const arr = new Float32Array(atoms.length * 3)
+
+  for (let i = 0; i < atoms.length; i++) {
+    const a = atoms[i]
+    arr[i * 3] = a.x
+    arr[i * 3 + 1] = a.y
+    arr[i * 3 + 2] = a.z
+  }
+
+  return arr
+}

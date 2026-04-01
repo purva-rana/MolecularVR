@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { VRButton } from "three/addons/webxr/VRButton.js";
 
-import { createCamera } from "./systems/camera";
-import { createRenderer } from "./systems/renderer";
-import { createLights } from "./systems/lights";
+import { createCamera } from "./baseComponents/camera";
+import { createRenderer } from "./baseComponents/renderer";
+import { createLights } from "./baseComponents/lights";
 import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 

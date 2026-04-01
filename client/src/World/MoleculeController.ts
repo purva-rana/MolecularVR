@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { parseWithMolstar } from "../molstar/molstarParser";
-import { atomsToFloat32 } from "../utils/pdbParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
 import type { Atom, Bond } from "../molstar/molstarUtils";
+import {atomsToFloat32} from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
 
 export class MoleculeController {
