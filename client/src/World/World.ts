@@ -9,9 +9,8 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { UIManager } from "../ui/UIManager";
 
-import { ELEMENT_COLORS, CPK_COLORS } from "../utils/elementProperties";
 import { MoleculeController } from "./MoleculeController";
-import { Cube } from "../components/Cube";
+// import { Cube } from "../components/Cube";
 import { InteractionSystem } from "./InteractionSystem";
 
 export class World {
@@ -115,10 +114,10 @@ export class World {
     );
 
     this.interaction.initialize(
-      this.moleculeController.getAtoms(),
+      // this.moleculeController.getAtoms(),
       this.moleculeController.getAtomRenderer().mesh,
       (index) => {
-        console.log("Selected atom:", index);
+        this.moleculeController.handleAtomSelection(index);
       },
     );
 
@@ -148,33 +147,27 @@ export class World {
         this.moleculeController.setColorScheme(value);
       });
 
-    this.gui.add({ atoms: true }, "atoms").onChange((v: boolean) => {
+    this.gui.add({ atoms: true }, "atoms")
+      .name("Show Atoms")
+      .onChange((v: boolean) => {
       this.moleculeController.setVisibility("atoms", v);
     });
 
-    this.gui.add({ bonds: true }, "bonds").onChange((v: boolean) => {
+    this.gui.add({ bonds: true }, "bonds")
+      .name("Show Bonds")
+      .onChange((v: boolean) => {
       this.moleculeController.setVisibility("bonds", v);
     });
 
     // window.addEventListener("pointerdown", this.handlePointerDown);
 
+    /* Example cube to test interaction system, can be removed later 
     const cube = new Cube();
     cube.mesh.position.set(0, 1.6, -2);
     this.scene.add(cube.mesh);
     this.loop.updatables.push(cube);
     this.gui.add(cube.mesh, "visible").name("Show Cube");
-  }
-
-  private async exitXR() {
-    const session = this.renderer.xr.getSession();
-    if (session) {
-      try {
-        await session.end();
-        console.log("XR session ended successfully");
-      } catch (error) {
-        console.log("Error ending XR session: ", error);
-      }
-    }
+    */
   }
 
   private uiState = {
@@ -182,25 +175,6 @@ export class World {
     representation: "spacefill",
     colorScheme: "cpk",
   };
-
-  setTheme(mode: "dark" | "light") {
-    this.uiState.theme = mode;
-
-    if (mode === "dark") {
-      this.scene.background = new THREE.Color(0x202020);
-
-      this.ambient.intensity = 0.4;
-      this.hemi.intensity = 0.5;
-      this.keyLight.intensity = 1.2;
-    }
-
-    if (mode === "light") {
-      this.scene.background = new THREE.Color(0xe8eef5);
-      this.ambient.intensity = 0.8;
-      this.hemi.intensity = 0.7;
-      this.keyLight.intensity = 1.5;
-    }
-  }
 
   toggleFullscreen() {
     const elem = document.documentElement;
@@ -225,5 +199,36 @@ export class World {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  setTheme(mode: "dark" | "light") {
+    this.uiState.theme = mode;
+
+    if (mode === "dark") {
+      this.scene.background = new THREE.Color(0x202020);
+
+      this.ambient.intensity = 0.4;
+      this.hemi.intensity = 0.5;
+      this.keyLight.intensity = 1.2;
+    }
+
+    if (mode === "light") {
+      this.scene.background = new THREE.Color(0xe8eef5);
+      this.ambient.intensity = 0.8;
+      this.hemi.intensity = 0.7;
+      this.keyLight.intensity = 1.5;
+    }
+  }
+
+  private async exitXR() {
+    const session = this.renderer.xr.getSession();
+    if (session) {
+      try {
+        await session.end();
+        console.log("XR session ended successfully");
+      } catch (error) {
+        console.log("Error ending XR session: ", error);
+      }
+    }
   }
 }

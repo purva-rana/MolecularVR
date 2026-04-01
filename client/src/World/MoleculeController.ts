@@ -5,6 +5,7 @@ import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
 import type { Atom, Bond } from "../molstar/molstarUtils";
+import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
 
 export class MoleculeController {
   private scene: THREE.Scene;
@@ -14,6 +15,10 @@ export class MoleculeController {
 
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
+
+  private selectedAtom: number | null = null;
+  private scheme: Record<string, number> = CPK_COLORS;
+  //   private representation: "spacefill" | "ball-stick" = "spacefill";
 
   public group = new THREE.Group();
 
@@ -38,6 +43,9 @@ export class MoleculeController {
     this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
 
     this.centerMolecule(positions);
+
+    this.setRepresentation("spacefill");
+    this.setColorScheme("cpk");
   }
 
   private centerMolecule(positions: Float32Array) {
@@ -56,5 +64,107 @@ export class MoleculeController {
 
   getBondRenderer() {
     return this.bondRenderer;
+  }
+
+  setRepresentation(mode: "spacefill" | "ball-stick") {
+    // this.representation = mode;
+
+    if (!this.atomRenderer || !this.bondRenderer) return;
+
+    this.atomRenderer.mesh.visible = true;
+    this.bondRenderer.mesh.visible = mode === "ball-stick";
+
+    if (mode === "spacefill") {
+      this.atomRenderer.setScale(0.8);
+    } else {
+      this.atomRenderer.setScale(0.3);
+    }
+  }
+
+  setColorScheme(mode: "cpk" | "elemental" | "custom") {
+    if (!this.atomRenderer || !this.bondRenderer) return;
+
+    if (mode === "elemental") {
+      this.scheme = ELEMENT_COLORS;
+    } else if (mode === "custom") {
+      this.scheme = {
+        C: 0xe0e0e0,
+        O: 0xff00ff,
+        H: 0x1a8ed0,
+        N: 0x00ffff,
+        S: 0xffff00,
+      };
+    } else {
+      this.scheme = CPK_COLORS;
+    }
+
+    this.atomRenderer.setColorScheme(
+      this.atoms.map((a) => a.element),
+      this.scheme,
+    );
+
+    this.bondRenderer.updateColors(this.atoms, this.scheme);
+  }
+
+  setVisibility(type: "atoms" | "bonds", visible: boolean) {
+    if (!this.atomRenderer || !this.bondRenderer) return;
+
+    if (type === "atoms") {
+      this.atomRenderer.mesh.visible = visible;
+    }
+
+    if (type === "bonds") {
+      this.bondRenderer.mesh.visible = visible;
+    }
+  }
+
+  handleAtomSelection = (index: number | null) => {
+    if (index === null) {
+		// clicked on empty space, clear selection
+      this.clearSelection();
+      return;
+    }
+    if (this.selectedAtom === index) {
+      this.clearSelection();
+      return;
+    }
+    this.highlightAtom(index);
+  };
+
+  private highlightAtom(index: number) {
+    const mesh = this.atomRenderer.mesh;
+    const color = new THREE.Color();
+
+    // reset previous
+    if (this.selectedAtom !== null) {
+      const prev = this.selectedAtom;
+      const element = this.atoms[prev].element;
+
+      color.setHex(this.scheme[element] ?? 0xffffff);
+      mesh.setColorAt(prev, color);
+    }
+
+    // highlight new
+    color.setHex(0xffff00);
+    mesh.setColorAt(index, color);
+
+    mesh.instanceColor!.needsUpdate = true;
+
+    this.selectedAtom = index;
+  }
+
+  private clearSelection() {
+    if (this.selectedAtom === null) return;
+
+    const mesh = this.atomRenderer.mesh;
+    const prev = this.selectedAtom;
+    const element = this.atoms[prev].element;
+
+    const color = new THREE.Color(this.scheme[element] ?? 0xffffff);
+    mesh.setColorAt(prev, color);
+
+    mesh.instanceColor!.needsUpdate = true;
+
+    this.selectedAtom = null;
   }
 }
