@@ -66,6 +66,12 @@ export class MoleculeController {
     return this.bondRenderer;
   }
 
+  rotate(axis: "x" | "y" | "z", angle: number) {
+    if (!this.group) return;
+
+    this.group.rotation[axis] += angle;
+  }
+
   setRepresentation(mode: "spacefill" | "ball-stick") {
     // this.representation = mode;
 
@@ -120,7 +126,7 @@ export class MoleculeController {
 
   handleAtomSelection = (index: number | null) => {
     if (index === null) {
-		// clicked on empty space, clear selection
+      // clicked on empty space, clear selection
       this.clearSelection();
       return;
     }
