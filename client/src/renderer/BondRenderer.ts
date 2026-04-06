@@ -7,8 +7,12 @@ export class BondRenderer {
   private bonds: Bond[];
 
   constructor(atoms: Atom[], bonds: Bond[]) {
-    this.bonds = bonds;
-    const instanceCount = bonds.length * 2;
+
+    const validBonds = bonds.filter(bond => atoms[bond.a] && atoms[bond.b]);
+    const instanceCount = validBonds.length * 2;
+    
+    this.bonds = validBonds;
+    // const instanceCount = bonds.length * 2;
 
     const geometry = new THREE.CylinderGeometry(0.15, 0.15, 1, 6);
     const material = new THREE.MeshStandardMaterial({
@@ -24,7 +28,7 @@ export class BondRenderer {
 
     let index = 0;
 
-    bonds.forEach((bond) => {
+    validBonds.forEach((bond) => {
       const a = atoms[bond.a];
       const b = atoms[bond.b];
 
@@ -97,7 +101,7 @@ export class BondRenderer {
       const a = atoms[bond.a];
       const b = atoms[bond.b];
 
-      if (!a || !b) return;
+      // if (!a || !b) return;
 
       // half 1 → atom A
       color.setHex(scheme[a.element] ?? 0x1a977a);

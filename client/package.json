@@ -16,9 +16,11 @@
     "vite": "^7.1.2"
   },
   "dependencies": {
+    "@vercel/speed-insights": "^2.0.0",
     "lil-gui": "^0.21.0",
     "molstar": "^5.7.0",
     "three": "^0.183.2",
+    "three-mesh-ui": "^6.5.4",
     "uuid": "^13.0.0"
   }
 }

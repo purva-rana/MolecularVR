@@ -1,8 +1,12 @@
 import * as THREE from "three";
 import { CPK_COLORS, ELEMENT_RADII } from "../utils/elementProperties";
 
+const VISUAL_SCALE = 1.5;
+
 export class AtomRenderer {
   public mesh: THREE.InstancedMesh;
+
+  private baseRadii: Float32Array;
 
   constructor(positions: Float32Array, elements: string[]) {
     const atomCount = elements.length;
@@ -23,7 +27,9 @@ export class AtomRenderer {
     const quaternion = new THREE.Quaternion(); // identity
     const color = new THREE.Color();
 
-    const VISUAL_SCALE = 1.5;
+    this.baseRadii = new Float32Array(atomCount);
+
+    // const VISUAL_SCALE = 1.5;
     // const dummy = new THREE.Object3D();
 
     for (let i = 0; i < atomCount; i++) {
@@ -32,7 +38,8 @@ export class AtomRenderer {
       // const radius = ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT
       const radius =
         (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
-      const col = CPK_COLORS[element] ?? CPK_COLORS.DEFAULT;
+
+      this.baseRadii[i] = radius; //storing it to scale later
 
       // position
       position.set(
@@ -42,14 +49,12 @@ export class AtomRenderer {
       );
 
       // scale
-      scale.set(radius, radius, radius);
-
-      // compose TRS → correct + fastest
+      scale.setScalar(radius);
       matrix.compose(position, quaternion, scale);
       this.mesh.setMatrixAt(i, matrix);
 
       //color
-      color.setHex(col);
+      color.setHex(CPK_COLORS[element] ?? CPK_COLORS.DEFAULT);
       this.mesh.setColorAt(i, color);
     }
 
@@ -60,14 +65,14 @@ export class AtomRenderer {
     this.mesh.computeBoundingSphere();
   }
 
-  setScale(radius: number) {
+  setScale(radius: number): void {
     const dummy = new THREE.Object3D();
 
     for (let i = 0; i < this.mesh.count; i++) {
       this.mesh.getMatrixAt(i, dummy.matrix);
       dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
 
-      dummy.scale.setScalar(radius);
+      dummy.scale.setScalar(this.baseRadii[i] * radius);
       dummy.updateMatrix();
 
       this.mesh.setMatrixAt(i, dummy.matrix);
