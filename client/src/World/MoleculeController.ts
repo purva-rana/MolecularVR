@@ -81,9 +81,9 @@ export class MoleculeController {
     this.bondRenderer.mesh.visible = mode === "ball-stick";
 
     if (mode === "spacefill") {
-      this.atomRenderer.setScale(1.0);
+      this.atomRenderer.setScale(0.8);
     } else {
-      this.atomRenderer.setScale(0.4);
+      this.atomRenderer.setScale(0.3);
     }
   }
 
