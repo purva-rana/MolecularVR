@@ -29,7 +29,7 @@ export const CPK_COLORS: Record<string, number> = {
   C: 0x909090, // grey #909090 #cc39a28a #39a28a 
   N: 0x3050f8, // blue
   O: 0xd42e2e, // red #ff0d0d #d42e2e ff6347
-  S: 0xffff30, // yellow
+  S: 0xffc832, // yellow
   P: 0xff8000, // orange
 
   // common extras
