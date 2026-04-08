@@ -9,18 +9,21 @@ import {
   getTopologyFormat,
   isBinaryFormat,
   extractAtomsAndBonds,
+  debugHierarchy,
 } from "./molstarUtils";
 
 import type { Atom, Bond } from "./molstarUtils";
 
 // ------------------------------------------------------------------
 // Plugin is scoped to a class so it can be properly disposed.
-// A module-level singleton keeps WebGL resources alive across
-// hot-reloads and multi-file sessions, which leaks memory.
+// The earlier module-level singleton kept WebGL resources alive across
+// hot-reloads and multi-file sessions, which leaked memory.
 // ------------------------------------------------------------------
 
 export class MolstarParser {
   private plugin: PluginContext | null = null;
+
+  static debugOnce = true;
 
   private async getPlugin(): Promise<PluginContext> {
     if (!this.plugin) {
@@ -56,11 +59,17 @@ export class MolstarParser {
     const structureObj = await plugin.builders.structure.createStructure(model);
     const structure = structureObj.obj?.data;
 
-    if (!structure || !structure.units) {
-      throw new Error("Failed to parse structure or no units found.");
+    if (!structure) {
+      throw new Error("Molstar returned an empty structure");
     }
     console.log("Structure:", structure);
     console.log("Has units?", structure?.units);
+
+    // -- Debug: run once to confirm all hierarchy paths, then set debugOnce=false --
+    if (MolstarParser.debugOnce) {
+      debugHierarchy(structure.model);
+      MolstarParser.debugOnce = false;
+    }
 
     return extractAtomsAndBonds(structure);
   }
