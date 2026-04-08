@@ -12,6 +12,7 @@ import { MoleculeController } from "./MoleculeController";
 import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { KeyboardSystem } from "./KeyboardSystem";
+// import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 
 export class World {
   private scene: THREE.Scene;
@@ -23,12 +24,15 @@ export class World {
 
   private moleculeController!: MoleculeController;
   private interaction!: InteractionSystem;
+  private ui!: UISystem;
 
   private ambient!: THREE.AmbientLight;
   private hemi!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
 
-  private ui!: UISystem;
+  private VRButton!: HTMLElement;
+  private onResizeBound = () => this.onResize();
+  // private uiPanel!: MolecularUIPanel;
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -39,7 +43,8 @@ export class World {
     container.append(this.renderer.domElement);
 
     //vr button
-    document.body.appendChild(VRButton.createButton(this.renderer));
+    this.VRButton = VRButton.createButton(this.renderer);
+    document.body.appendChild(this.VRButton);
 
     this.loop = new Loop(this.camera, this.scene, this.renderer);
 
@@ -59,10 +64,9 @@ export class World {
     this.keyLight = keyLight;
     keyLight.castShadow = true;
     this.scene.add(ambient, hemi, keyLight, fillLight, backLight);
-    // keyLight.position.copy(this.camera.position);
 
     // Window Resizer
-    window.addEventListener("resize", () => this.onResize());
+    window.addEventListener("resize", this.onResizeBound);
 
     this.init(container);
   }
@@ -71,9 +75,9 @@ export class World {
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("1UBQ.cif");
+    const response = await fetch("1UBQ.pdb");
     const blob = await response.blob();
-    const file = new File([blob], "1UBQ.cif");
+    const file = new File([blob], "1UBQ.pdb");
 
     // Load molecule
     await this.moleculeController.loadFromFile(file);
@@ -94,7 +98,12 @@ export class World {
       },
     );
 
-    //ui manager
+    // XR controller setup
+    const xrController = this.renderer.xr.getController(0);
+    this.interaction.initXRController(xrController);
+    this.scene.add(xrController);
+
+    // ui manager (DOM)
     this.ui = new UISystem(container, this.moleculeController, this.scene, {
       ambient: this.ambient,
       hemi: this.hemi,
@@ -102,9 +111,22 @@ export class World {
     });
     this.ui.init();
 
-    this.keyboard.register("f", () => {
-      this.ui.toggleFullscreen();
+    // ── Dual-mode: swap DOM ↔ in-world UI on XR session events ───────────────
+    this.renderer.xr.addEventListener("sessionstart", () => {
+      // Hide Tweakpane + DOM overlays — they're invisible inside a headset.
+      // The three-mesh-ui panel (MolecularUIPanel, phase 2) takes over here.
+      this.ui.setDOMPanelVisible(false);
+
+      // Disable orbit controls — XR has its own locomotion
+      this.controls.enabled = false;
     });
+
+    this.renderer.xr.addEventListener("sessionend", () => {
+      this.ui.setDOMPanelVisible(true);
+      this.controls.enabled = true;
+    });
+
+    this.keyboard.register("f", () => this.ui.toggleFullscreen());
 
     const ROT_SPEED = 0.05;
 
@@ -128,8 +150,6 @@ export class World {
     this.controls.target.set(0, 0, 0);
     this.controls.update();
 
-    // window.addEventListener("pointerdown", this.handlePointerDown);
-
     /* Example cube to test interaction system, can be removed later 
     const cube = new Cube();
     cube.mesh.position.set(0, 1.6, -2);
@@ -139,26 +159,27 @@ export class World {
     */
   }
 
-  start() {
+  start(): void {
     this.loop.start();
     console.log(this.scene.children);
   }
 
-  onResize() {
+  onResize(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
-  // private async exitXR() {
-  //   const session = this.renderer.xr.getSession();
-  //   if (session) {
-  //     try {
-  //       await session.end();
-  //       console.log("XR session ended successfully");
-  //     } catch (error) {
-  //       console.log("Error ending XR session: ", error);
-  //     }
-  //   }
-  // }
+  // Clean up resources and event listeners when the world is disposed
+  dispose(): void {
+    this.loop.stop();
+    this.interaction?.dispose();
+    this.keyboard?.dispose();
+    this.moleculeController?.dispose();
+    this.ui?.dispose();
+    this.controls.dispose();
+    this.renderer.dispose();
+    this.VRButton?.remove();
+    window.removeEventListener("resize", this.onResizeBound);
+  }
 }

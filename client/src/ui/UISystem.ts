@@ -1,16 +1,21 @@
 import * as THREE from "three";
-import GUI from "lil-gui";
-import { MoleculeController } from "../World/MoleculeController";
+import { Pane } from "tweakpane";
+// Tweakpane v4: Pane extends FolderApi which has addFolder/addBinding/addButton.
+// The bundled TS types are slightly broken (Pane is typed as a subclass that
+// doesn't re-export FolderApi methods). Typing as FolderApi fixes the editor
+// error without affecting runtime behaviour.
+import type { FolderApi } from "tweakpane";
+import type { MoleculeController } from "../World/MoleculeController";
+import type { Atom } from "../molstar/molstarUtils";
 
 export class UISystem {
-  private gui = new GUI({ title: "MolecularVR Controls" });
-
+  private pane!: FolderApi;
   private infoPanel!: HTMLDivElement;
   private fullscreenBtn!: HTMLButtonElement;
 
-  private container!: HTMLElement;
-  private moleculeController!: MoleculeController;
-  private scene!: THREE.Scene;
+  private container: HTMLElement;
+  private moleculeController: MoleculeController;
+  private scene: THREE.Scene;
   private lights: {
     ambient: THREE.AmbientLight;
     hemi: THREE.HemisphereLight;
@@ -33,130 +38,274 @@ export class UISystem {
     this.lights = lights;
   }
 
-  init() {
+  init(): void {
     this.createInfoPanel();
     this.createFullscreenButton();
-    this.initGUI();
+    this.initPane();
   }
 
-  private initGUI() {
-    const state = {
-      Theme: "dark",
-      Representation: "spacefill",
-      ColorScheme: "cpk",
-      Atoms: true,
-      Bonds: true,
-    };
+  // -- Tweakpane GUI for molecule controls --------------------------------------------------
+  private initPane(): void {
+    const pane = new Pane({ title: "MolecularVR", expanded: true });
+    this.pane = pane as unknown as FolderApi; // See comment on import above about Tweakpane types.
 
-    this.gui
-      .add(state, "Theme", ["dark", "light"])
-      .onChange((v: "dark" | "light") => {
-        this.setTheme(v);
+    const paneContainer = this.pane.element;
+    paneContainer.style.position = "absolute";
+    paneContainer.style.top = "16px";
+    paneContainer.style.right = "16px";
+    // paneContainer.style.width = "230px";
+    paneContainer.style.zIndex = "1000";
+    paneContainer.style.fontSize = "11px";
+    paneContainer.style.fontFamily = "helvetica nueue, segoe ui, sans-serif";
+    // paneContainer.style.padding = "4px";
+    // paneContainer.style.fontSize = "12px";
+    this.container.appendChild(paneContainer);
+
+    // -- Scene ------------------------------------------------------------------------------------
+    console.log(this.pane);
+    const sceneFolder = this.pane.addFolder({ title: "Scene" });
+
+    const themeState = { theme: "dark" as "dark" | "light" };
+    sceneFolder
+      .addBinding(themeState, "theme", {
+        label: "Theme",
+        options: { Dark: "dark", Light: "light" },
+      })
+      .on("change", (ev: { value: "dark" | "light" }) => {
+        this.setTheme(ev.value);
       });
 
-    this.gui
-      .add(state, "Representation", ["spacefill", "ball-stick"])
-      .onChange((v: "spacefill" | "ball-stick") => {
-        this.moleculeController.setRepresentation(v);
+    // -- Molecule ---------------------------------------------------------------------------------
+
+    const representation = this.pane.addFolder({ title: "Representation" });
+
+    const reprState = { mode: "spacefill" as "spacefill" | "ball-stick" };
+    representation
+      .addBinding(reprState, "mode", {
+        label: "Style",
+        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick" },
+      })
+      .on("change", (ev: { value: "spacefill" | "ball-stick" }) => {
+        this.moleculeController.setRepresentation(ev.value);
       });
 
-    this.gui
-      .add(state, "ColorScheme", ["cpk", "elemental", "custom"])
-      .name("Color Scheme")
-      .onChange((v: "cpk" | "elemental" | "custom") => {
-        this.moleculeController.setColorScheme(v);
+    const colorState = { scheme: "cpk" as "cpk" | "elemental" | "custom" };
+    representation
+      .addBinding(colorState, "scheme", {
+        label: "Color Scheme",
+        options: { CPK: "cpk", Elemental: "elemental", Custom: "custom" },
+      })
+      .on("change", (ev: { value: "cpk" | "elemental" | "custom" }) => {
+        this.moleculeController.setColorScheme(ev.value);
       });
 
-    this.gui
-      .add(state, "Atoms")
-      .name("Show Atoms")
-      .onChange((v: boolean) => {
-        this.moleculeController.setVisibility("atoms", v);
+    const visibility = { atoms: true, bonds: true };
+    representation
+      .addBinding(visibility, "atoms", { label: "Show Atoms" })
+      .on("change", (ev: { value: boolean }) => {
+        this.moleculeController.setVisibility("atoms", ev.value);
+      });
+    representation
+      .addBinding(visibility, "bonds", { label: "Show Bonds" })
+      .on("change", (ev: { value: boolean }) => {
+        this.moleculeController.setVisibility("bonds", ev.value);
       });
 
-    this.gui
-      .add(state, "Bonds")
-      .name("Show Bonds")
-      .onChange((v: boolean) => {
-        this.moleculeController.setVisibility("bonds", v);
-      });
+    // -- Trajectory placeholder (not yet implemented) --------------------------------------------------
+    const traj = this.pane.addFolder({ title: "Trajectory", expanded: false });
+    traj.addButton({ title: "⏮  Start" });
+    traj.addButton({ title: "▶  Play" });
+    traj.addButton({ title: "⏭  End" });
+    // Not yet wired — TrajectoryPlayer is a future phase.
   }
 
-  updateInfoPanel(index: number | null, atoms: any[]) {
+  updateInfoPanel(index: number | null, atoms: Atom[]): void {
     if (index === null) {
       this.infoPanel.style.display = "none";
       return;
     }
 
     const atom = atoms[index];
-    this.infoPanel.textContent = `Element ${index}: ${atom.element}`;
+    if (!atom) {
+      this.infoPanel.style.display = "none";
+      return;
+    }
+
+    const rows: Array<{ label: string; value: string }> = [];
+
+    if (atom.atomName)  rows.push({ label: "Atom", value: atom.atomName });
+    if (atom.residueName) {
+      rows.push({
+        label: "Residue",
+        value: `${atom.residueName} ${atom.residueSeq}`,
+      });
+    }
+    if (atom.chainId) {
+      rows.push({ label: "Chain", value: atom.chainId });
+    }
+
+    if (atom.bFactor !== null && Number.isFinite(atom.bFactor)) {
+      console.log("inside bFactor check", atom.bFactor);
+      rows.push({ label: "B-factor", value: atom.bFactor.toFixed(2) });
+    }
+    if (atom.occupancy !== null && Number.isFinite(atom.occupancy)) {
+      rows.push({ label: "Occupancy", value: atom.occupancy.toFixed(2) });
+    }
+
+    const rowsHTML = rows
+      .map(
+        (r) => `
+      <tr>
+        <td style="color:rgba(255,255,255,0.38);padding:3px 0;white-space:nowrap">
+          ${r.label}
+        </td>
+        <td style="text-align:right;font-family:monospace;
+                   color:rgba(255,255,255,0.82);padding-left:10px">
+          ${r.value}
+        </td>
+      </tr>`,
+      )
+      .join("");
+
+    this.infoPanel.innerHTML = `
+      <div style="
+        font-size:22px;font-weight:600;
+        color:#4ecba0;font-family:monospace;
+        line-height:1;margin-bottom:2px">
+        ${atom.element}
+      </div>
+      <div style="font-size:11px;color:rgba(255,255,255,0.3);margin-bottom:8px">
+        index ${index}
+      </div>
+      <table style="width:100%;font-size:11px;border-collapse:collapse">
+        ${rowsHTML}
+      </table>`;
+
+    /*
+      // Alternative hardcoded version without the loop, for reference:
+        <tr>
+          <td style="color:rgba(255,255,255,0.35);padding:3px 0">Residue</td>
+          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
+            ${atom.residueName} ${atom.residueSeq}
+          </td>
+        </tr>
+        <tr>
+          <td style="color:rgba(255,255,255,0.35);padding:3px 0">Chain</td>
+          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
+            ${atom.chainId}
+          </td>
+        </tr>
+        <tr>
+          <td style="color:rgba(255,255,255,0.35);padding:3px 0">B-factor</td>
+          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
+            ${bStr}
+          </td>
+        </tr>
+        <tr>
+          <td style="color:rgba(255,255,255,0.35);padding:3px 0">Occupancy</td>
+          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
+            ${occStr}
+          </td>
+        </tr>
+      </table>`;
+    */
+
     this.infoPanel.style.display = "block";
   }
 
+  // -- Theme switching (dark/light) --------------------------------------------------
   setTheme(mode: "dark" | "light") {
     if (mode === "dark") {
       this.scene.background = new THREE.Color(0x202020);
-
       this.lights.ambient.intensity = 0.4;
       this.lights.hemi.intensity = 0.5;
       this.lights.keyLight.intensity = 1.2;
     }
 
     if (mode === "light") {
-      this.scene.background = new THREE.Color(0xe8eef5);
+      this.scene.background = new THREE.Color(0xd7e4f3); // #d7e4f3 is a light gray-blue that provides good contrast without being too harsh
       this.lights.ambient.intensity = 0.8;
       this.lights.hemi.intensity = 0.7;
       this.lights.keyLight.intensity = 1.5;
     }
   }
 
-  private createInfoPanel() {
-    this.infoPanel = document.createElement("div");
-    this.infoPanel.style.position = "absolute";
-    this.infoPanel.style.bottom = "20px";
-    this.infoPanel.style.left = "20px";
-    this.infoPanel.style.padding = "8px 12px";
-    this.infoPanel.style.background = "rgba(0,0,0,0.6)";
-    this.infoPanel.style.color = "white";
-    this.infoPanel.style.borderRadius = "6px";
-    this.infoPanel.style.display = "none";
+  // -- Dual-mode helper ----------------------------------------------------------------
+  // Called from World.ts on XR session start/end to hide/show the DOM panel.
+  // The in-world three-mesh-ui panel takes over in VR.
+  setDOMPanelVisible(visible: boolean): void {
+    this.pane.element.style.display = visible ? "" : "none";
+    this.infoPanel.style.display = visible ? "" : "none";
+    // Fullscreen button irrelevant in VR – hide it too
+    this.fullscreenBtn.style.display = visible ? "" : "none";
+  }
 
+  // -- Fullscreen toggle ----------------------------------------------------------------
+  toggleFullscreen(): void {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(console.error);
+      this.fullscreenBtn.textContent = "✕  Exit fullscreen";
+    } else {
+      document.exitFullscreen();
+      this.fullscreenBtn.textContent = "⛶  Fullscreen";
+    }
+  }
+
+  dispose(): void {
+    (this.pane as any).dispose?.();
+    this.infoPanel.remove();
+    this.fullscreenBtn.remove();
+  }
+
+  // -- Private DOM builders ----------------------------------------------------------------
+  private createInfoPanel(): void {
+    this.infoPanel = document.createElement("div");
+    Object.assign(this.infoPanel.style, {
+      position: "absolute",
+      bottom: "20px",
+      left: "20px",
+      padding: "10px 14px",
+      background: "rgba(13,13,13,0.88)",
+      color: "white",
+      borderRadius: "10px",
+      border: "0.5px solid rgba(255,255,255,0.1)",
+      display: "none",
+      minWidth: "160px",
+      fontFamily: "system-ui, sans-serif",
+      backdropFilter: "blur(8px)",
+      zIndex: "999",
+    });
     this.container.appendChild(this.infoPanel);
   }
 
-  private createFullscreenButton() {
+  private createFullscreenButton(): void {
     this.fullscreenBtn = document.createElement("button");
-    this.fullscreenBtn.textContent = "Enter Fullscreen Mode";
+    this.fullscreenBtn.textContent = "⛶  Fullscreen";
 
-    this.fullscreenBtn.style.position = "absolute";
-    this.fullscreenBtn.style.top = "20px";
-    this.fullscreenBtn.style.left = "20px";
-    this.fullscreenBtn.style.padding = "8px 12px";
-    this.fullscreenBtn.style.zIndex = "1000";
-    this.fullscreenBtn.style.background = "rgba(0,0,0,0.6)";
-    this.fullscreenBtn.style.color = "white";
-    this.fullscreenBtn.style.fontFamily = "monospace";
-    this.fullscreenBtn.style.border = "none";
-    this.fullscreenBtn.style.borderRadius = "6px";
+    Object.assign(this.fullscreenBtn.style, {
+      position: "absolute",
+      top: "16px",
+      left: "16px",
+      padding: "6px 12px",
+      zIndex: "1000",
+      background: "rgba(13,13,13,0.75)",
+      color: "rgba(255,255,255,0.6)",
+      fontFamily: "system-ui, sans-serif",
+      fontSize: "12px",
+      border: "0.5px solid rgba(255,255,255,0.12)",
+      borderRadius: "6px",
+      cursor: "pointer",
+    });
 
-    this.fullscreenBtn.onclick = () => {
-        this.toggleFullscreen();
+    this.fullscreenBtn.onmouseenter = () => {
+      this.fullscreenBtn.style.color = "#fff";
+    };
+    this.fullscreenBtn.onmouseleave = () => {
+      this.fullscreenBtn.style.color = "rgba(255,255,255,0.6)";
     };
 
+    this.fullscreenBtn.onclick = () => this.toggleFullscreen();
+
     this.container.appendChild(this.fullscreenBtn);
-  }
-
-  toggleFullscreen() {
-    const elem = document.documentElement;
-
-    if (!document.fullscreenElement) {
-      elem.requestFullscreen().catch((err) => {
-        console.error("Fullscreen error:", err);
-      });
-      this.fullscreenBtn.textContent = "Exit Fullscreen";
-    } else {
-      document.exitFullscreen();
-      this.fullscreenBtn.textContent = "Enter Fullscreen";
-    }
   }
 }

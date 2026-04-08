@@ -9,51 +9,73 @@ import {
   getTopologyFormat,
   isBinaryFormat,
   extractAtomsAndBonds,
+  debugHierarchy,
 } from "./molstarUtils";
 
 import type { Atom, Bond } from "./molstarUtils";
 
-let plugin: PluginContext | null = null;
+// ------------------------------------------------------------------
+// Plugin is scoped to a class so it can be properly disposed.
+// The earlier module-level singleton kept WebGL resources alive across
+// hot-reloads and multi-file sessions, which leaked memory.
+// ------------------------------------------------------------------
 
-async function getPlugin() {
-  if (!plugin) {
-    plugin = new PluginContext(DefaultPluginSpec());
-    await plugin.init();
+export class MolstarParser {
+  private plugin: PluginContext | null = null;
+
+  static debugOnce = false;
+
+  private async getPlugin(): Promise<PluginContext> {
+    if (!this.plugin) {
+      this.plugin = new PluginContext(DefaultPluginSpec());
+      await this.plugin.init();
+    }
+    return this.plugin;
   }
-  return plugin;
-}
 
-export async function parseWithMolstar( file: File,): Promise<{
-  atoms: Atom[]; bonds: Bond[] 
-}> {
-  const plugin = await getPlugin();
+  async parseFile(file: File): Promise<{ atoms: Atom[]; bonds: Bond[] }> {
+    const plugin = await this.getPlugin();
 
-  const ext = getFileExtension(file.name);
+    const ext = getFileExtension(file.name);
+    const assetFile: Asset.File = {
+      kind: "file",
+      id: uuidv4() as UUID,
+      name: file.name,
+      file: file,
+    };  
 
-  const assetFile: Asset.File = {
-    kind: "file",
-    id: uuidv4() as UUID,
-    name: file.name,
-    file: file,
-  };
+    const data = await plugin.builders.data.readFile({
+      file: assetFile,
+      label: file.name,
+      isBinary: isBinaryFormat(ext),
+    });
 
-  const data = await plugin.builders.data.readFile({
-    file: assetFile,
-    label: file.name,
-    isBinary: isBinaryFormat(ext),
-  });
+    const format = getTopologyFormat(ext);
+    const trajectory = await plugin.builders.structure.parseTrajectory(
+      data.data.ref,
+      format,
+    );
+    const model = await plugin.builders.structure.createModel(trajectory);
+    const structureObj = await plugin.builders.structure.createStructure(model);
+    const structure = structureObj.obj?.data;
 
-  const format = getTopologyFormat(ext);
-  const trajectory = await plugin.builders.structure.parseTrajectory(
-    data.data.ref,
-    format,
-  );
+    if (!structure) {
+      throw new Error("Molstar returned an empty structure");
+    }
+    console.log("Structure:", structure);
+    console.log("Has units?", structure?.units);
 
-  const model = await plugin.builders.structure.createModel(trajectory);
-  const structureObj = await plugin.builders.structure.createStructure(model);
-  const structure = structureObj.obj?.data;
+    // -- Debug: run once to confirm all hierarchy paths, then set debugOnce=false --
+    if (MolstarParser.debugOnce) {
+      debugHierarchy(structure.model);
+      MolstarParser.debugOnce = false;
+    }
 
-  console.log("Structure:", structure);
-  console.log("Has units?", structure?.units);
-  return extractAtomsAndBonds(structure);
+    return extractAtomsAndBonds(structure);
+  }
+
+  dispose(): void {
+    this.plugin?.dispose();
+    this.plugin = null;
+  }
 }

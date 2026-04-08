@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { parseWithMolstar } from "../molstar/molstarParser";
+import { MolstarParser } from "../molstar/molstarParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
@@ -9,6 +9,7 @@ import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
 
 export class MoleculeController {
   private scene: THREE.Scene;
+  private parser = new MolstarParser();
 
   private atoms: Atom[] = [];
   private bonds: Bond[] = [];
@@ -18,7 +19,6 @@ export class MoleculeController {
 
   private selectedAtom: number | null = null;
   private scheme: Record<string, number> = CPK_COLORS;
-  //   private representation: "spacefill" | "ball-stick" = "spacefill";
 
   public group = new THREE.Group();
 
@@ -28,7 +28,7 @@ export class MoleculeController {
   }
 
   async loadFromFile(file: File) {
-    const result = await parseWithMolstar(file);
+    const result = await this.parser.parseFile(file);
 
     this.atoms = result.atoms;
     this.bonds = result.bonds;
@@ -68,13 +68,10 @@ export class MoleculeController {
 
   rotate(axis: "x" | "y" | "z", angle: number) {
     if (!this.group) return;
-
     this.group.rotation[axis] += angle;
   }
 
   setRepresentation(mode: "spacefill" | "ball-stick") {
-    // this.representation = mode;
-
     if (!this.atomRenderer || !this.bondRenderer) return;
 
     this.atomRenderer.mesh.visible = true;
@@ -126,7 +123,7 @@ export class MoleculeController {
 
   handleAtomSelection = (index: number | null) => {
     if (index === null) {
-      // clicked on empty space, clear selection
+      // if clicked on empty space, clear selection
       this.clearSelection();
       return;
     }
@@ -141,21 +138,17 @@ export class MoleculeController {
     const mesh = this.atomRenderer.mesh;
     const color = new THREE.Color();
 
-    // reset previous
+    // Reset previous
     if (this.selectedAtom !== null) {
-      const prev = this.selectedAtom;
-      const element = this.atoms[prev].element;
-
+      const element = this.atoms[this.selectedAtom].element;
       color.setHex(this.scheme[element] ?? 0xffffff);
-      mesh.setColorAt(prev, color);
+      mesh.setColorAt(this.selectedAtom, color);
     }
 
     // highlight new
     color.setHex(0xffff00);
     mesh.setColorAt(index, color);
-
     mesh.instanceColor!.needsUpdate = true;
-
     this.selectedAtom = index;
   }
 
@@ -163,14 +156,15 @@ export class MoleculeController {
     if (this.selectedAtom === null) return;
 
     const mesh = this.atomRenderer.mesh;
-    const prev = this.selectedAtom;
-    const element = this.atoms[prev].element;
-
+    const element = this.atoms[this.selectedAtom].element;
     const color = new THREE.Color(this.scheme[element] ?? 0xffffff);
-    mesh.setColorAt(prev, color);
+    mesh.setColorAt(this.selectedAtom, color);
 
     mesh.instanceColor!.needsUpdate = true;
-
     this.selectedAtom = null;
+  }
+
+  dispose() {
+    this.parser.dispose();
   }
 }

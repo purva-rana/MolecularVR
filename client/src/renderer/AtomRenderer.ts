@@ -12,12 +12,7 @@ export class AtomRenderer {
     const atomCount = elements.length;
 
     const geometry = new THREE.SphereGeometry(1, 8, 8);
-    // const material = new THREE.MeshStandardMaterial({ color: 0x00ffcc })
-    const material = new THREE.MeshStandardMaterial({
-      // vertexColors: true,
-      roughness: 0.5,
-      // metalness: 0.0,
-    });
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.5 });
 
     this.mesh = new THREE.InstancedMesh(geometry, material, atomCount);
 
@@ -29,15 +24,9 @@ export class AtomRenderer {
 
     this.baseRadii = new Float32Array(atomCount);
 
-    // const VISUAL_SCALE = 1.5;
-    // const dummy = new THREE.Object3D();
-
     for (let i = 0; i < atomCount; i++) {
       const element = elements[i].toUpperCase();
-
-      // const radius = ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT
-      const radius =
-        (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
+      const radius = (ELEMENT_RADII[element] ?? ELEMENT_RADII.DEFAULT) * VISUAL_SCALE;
 
       this.baseRadii[i] = radius; //storing it to scale later
 
@@ -60,11 +49,15 @@ export class AtomRenderer {
 
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
-
-    // Important for correct rendering bounds
     this.mesh.computeBoundingSphere();
   }
 
+   /**
+   * Apply a uniform mode-scale multiplier across all atoms while preserving
+   * their individual van-der-Waals radii.
+   *
+   * @param modeScale  e.g. 0.8 for space-fill, 0.3 for ball-and-stick
+   */
   setScale(radius: number): void {
     const dummy = new THREE.Object3D();
 
