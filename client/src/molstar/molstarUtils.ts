@@ -170,8 +170,11 @@ export function debugHierarchy(model: any): void {
   }
 
   // Probe conformation arrays (direct typed arrays, NOT .value())
-  for (const arr of ["x","y","z","occupancy","B_iso_or_equiv"]) {
-    console.log(`  conformation.${arr}[0] =`, conformation[arr]?.[0] ?? "MISSING");
+  for (const arr of ["x", "y", "z", "occupancy", "B_iso_or_equiv"]) {
+    console.log(
+      `  conformation.${arr}[0] =`,
+      conformation[arr]?.[0] ?? "MISSING",
+    );
   }
 
   // Probe segment .index vs .offsets
@@ -187,59 +190,36 @@ export function debugHierarchy(model: any): void {
   }
 }
 
-// ----- safe column reader -----------------------------------------------
-
-/**
- * Safely read value(i) from a molstar Column, trying multiple possible field
- * names in order.  Returns fallback if none are found or all throw.
- */
-function col<T>(store: any, names: string[], i: number, fallback: T): T {
-  for (const name of names) {
-    try {
-      const v = store[name]?.value(i);
-      if (v !== undefined && v !== null) return v as T;
-    } catch {
-      /* try next */
-    }
-  }
-  return fallback;
-}
-
-
 // ----- main extractor function -----------------------------------------------
 
-/**
- * Extracts atoms with rich metadata and intra-unit bonds from a molstar Structure.
- *
- * Confirmed working paths in molstar 5.x (1UBQ.cif):
- *
- *   COORDINATES
- *   model.atomicConformation.x/y/z[i]
- *
- *   ATOM-LEVEL  (hierarchy.atoms, all via .value(rowIndex))
- *   type_symbol          → element symbol      "C"
- *   label_atom_id        → atom name           "CA"
- *   B_iso_or_equiv       → B-factor            12.40
- *   occupancy            → occupancy           1.00
- *
- *   SEGMENT MAPS  (hierarchy.___AtomSegments.index[atomIndex])
- *   residueAtomSegments  → maps atom i → residue index
- *   chainAtomSegments    → maps atom i → chain index
- *
- *   RESIDUE-LEVEL  (hierarchy.residues, via .value(residueIndex))
- *   label_comp_id        → residue name        "LEU"   (primary)
- *   auth_comp_id         → residue name        "LEU"   (fallback)
- *   label_seq_id         → seq number          50      (primary)
- *   auth_seq_id          → seq number          50      (fallback)
- *
- *   CHAIN-LEVEL  (hierarchy.chains, via .value(chainIndex))
- *   label_asym_id        → chain ID            "A"     (primary)
- *   auth_asym_id         → chain ID            "A"     (fallback)
- *
- * NOTE: Call debugHierarchy(model) once to confirm these paths for your
- * specific molstar version and file format, then remove the debug call.
- */
-
+// ─── extractAtomsAndBonds ─────────────────────────────────────────────────────
+//
+// CONFIRMED paths from debug log (1UBQ.cif, molstar 5.7.0):
+//
+//   COORDINATES  (direct typed array — index directly, no .value())
+//   model.atomicConformation.x[i]
+//   model.atomicConformation.y[i]
+//   model.atomicConformation.z[i]
+//
+//   PER-ATOM COLUMNS  (hierarchy.atoms, via .value(atomIndex))
+//   type_symbol         → element symbol      "N", "C", "O"
+//   label_atom_id       → atom name           "N", "CA", "CB"
+//   label_comp_id       → residue name        "MET", "LEU"  ← ON ATOMS, not residues
+//
+//   SEGMENT MAPS  (typed arrays — index directly)
+//   hierarchy.residueAtomSegments.index[i]  → residueIndex for atom i
+//   hierarchy.chainAtomSegments.index[i]    → chainIndex for atom i
+//
+//   PER-RESIDUE COLUMNS  (hierarchy.residues, via .value(residueIndex))
+//   label_seq_id / auth_seq_id  → sequence number  1, 2, 3 ...
+//
+//   PER-CHAIN COLUMNS  (hierarchy.chains, via .value(chainIndex))
+//   label_asym_id / auth_asym_id → chain ID  "A", "B"
+//
+//   CONFORMATION SCALARS  (direct typed arrays — NOT .value())
+//   model.atomicConformation.B_iso_or_equiv[i]  → B-factor   (absent → undefined)
+//   model.atomicConformation.occupancy[i]        → occupancy  (absent → undefined)
+//
 
 export function extractAtomsAndBonds(structure: any): {
   atoms: Atom[];
@@ -257,12 +237,8 @@ export function extractAtomsAndBonds(structure: any): {
 
   const atomCount: number = hierarchy.atoms._rowCount;
 
-  const atomToResidue = hierarchy.residueAtomSegments?.index as
-    | ArrayLike<number>
-    | undefined;
-  const atomToChain = hierarchy.chainAtomSegments?.index as
-    | ArrayLike<number>
-    | undefined;
+  const atomToResidue: ArrayLike<number> = hierarchy.residueAtomSegments.index;
+  const atomToChain: ArrayLike<number> = hierarchy.chainAtomSegments.index;
 
   if (!atomToResidue) {
     console.error(
@@ -275,71 +251,49 @@ export function extractAtomsAndBonds(structure: any): {
     );
   }
 
+  // Conformation arrays — direct Float32Array subscript
+  // These are undefined for formats that don't store them (GRO, XYZ).
+  const bFactorArr: ArrayLike<number> | undefined = conformation.B_iso_or_equiv;
+  const occupancyArr: ArrayLike<number> | undefined = conformation.occupancy;
+
   const atoms: Atom[] = new Array(atomCount);
 
   for (let i = 0; i < atomCount; i++) {
-    const residueIndex = atomToResidue ? atomToResidue[i] : -1;
-    const chainIndex = atomToChain ? atomToChain[i] : -1;
+    const residueIndex = atomToResidue[i];
+    const chainIndex = atomToChain[i];
 
     // ----- Atom-level fields --------------------------------------------------
     // type_symbol
     const element: string = hierarchy.atoms.type_symbol.value(i) as string;
 
     // label_atom_id: atom name like "CA", "N", "O"
-    const atomName: string = col<string>(
-      hierarchy.atoms,
-      ["label_atom_id", "auth_atom_id"],
-      i,
-      "?",
-    );
-
-    // B-factor: B_iso_or_equiv (may be absent in GRO/XYZ formats)
-    const bFactor: number = col<number>(
-      hierarchy.atoms,
-      ["B_iso_or_equiv"],
-      i,
-      0,
-    );
-
-    // Occupancy (may be absent in some formats)
-    const occupancy: number = col<number>(hierarchy.atoms, ["occupancy"], i, 1);
+    const atomName: string = hierarchy.atoms.label_atom_id.value(i) as string;
 
     // ----- Residue-level fields (via residueAtomSegments) ----------------------
     // Residue 3-letter name: try label first, auth second
     const residueName: string =
-      residueIndex >= 0
-        ? col<string>(
-            hierarchy.residues,
-            ["label_comp_id", "auth_comp_id"],
-            residueIndex,
-            "UNK",
-          )
-        : "UNK";
+      hierarchy.atoms.label_comp_id?.value(i) ??
+      hierarchy.atoms.auth_comp_id?.value(i) ??
+      "UNK";
     // console.log("here");
 
     // Residue sequence number: try label_seq_id first, auth_seq_id second
     const residueSeq: number =
-      residueIndex >= 0
-        ? col<number>(
-            hierarchy.residues,
-            ["label_seq_id", "auth_seq_id"],
-            residueIndex,
-            0,
-          )
-        : 0;
+      hierarchy.residues.label_seq_id?.value(residueIndex) ??
+      hierarchy.residues.auth_seq_id?.value(residueIndex) ??
+      0;
 
     // ----- Chain-level fields (via chainAtomSegments) ----------------------
     // Chain ID: try label_asym_id first, auth_asym_id second
     const chainId: string =
-      chainIndex >= 0
-        ? col<string>(
-            hierarchy.chains,
-            ["label_asym_id", "auth_asym_id"],
-            chainIndex,
-            "UNK",
-          )
-        : "UNK";
+      hierarchy.chains.label_asym_id?.value(chainIndex) ??
+      hierarchy.chains.auth_asym_id?.value(chainIndex) ??
+      "?";
 
+    // ----- Conformation scalars ------------------------------------------------
+    const bFactor:   number | null = bFactorArr   != null ? bFactorArr[i]   : null;
+    const occupancy: number | null = occupancyArr != null ? occupancyArr[i] : null;
+    
     atoms[i] = {
       x: conformation.x[i],
       y: conformation.y[i],

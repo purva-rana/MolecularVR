@@ -23,7 +23,7 @@ import type { Atom, Bond } from "./molstarUtils";
 export class MolstarParser {
   private plugin: PluginContext | null = null;
 
-  static debugOnce = true;
+  static debugOnce = false;
 
   private async getPlugin(): Promise<PluginContext> {
     if (!this.plugin) {

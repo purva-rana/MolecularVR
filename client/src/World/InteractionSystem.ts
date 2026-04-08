@@ -18,13 +18,13 @@ export class InteractionSystem {
   initialize(
     atomMesh: THREE.InstancedMesh,
     onSelect?: (index: number | null) => void,
-  ) {
+  ): void {
     this.atomMesh = atomMesh;
     this.onSelect = onSelect;
     this.domElement.addEventListener("pointerdown", this.handlePointerDown);
   }
 
-  // -- TO DO: VR controller support --------------------------------------------------
+  // -- VR controller support --------------------------------------------------
   //
   // Call this after initialize() and pass the XR controller object from:
   //   renderer.xr.getController(0)
@@ -62,22 +62,13 @@ export class InteractionSystem {
     });
   }
   
-  dispose() {
+  dispose(): void {
     this.domElement.removeEventListener("pointerdown", this.handlePointerDown);
   }
 
   // -- Desktop raycasting support --------------------------------------------------
   private handlePointerDown = (event: PointerEvent) => {
 
-    // clientX/Y are meaningless inside an active XR session — ignore.
-    // The XR path is handled by the controller 'select' event above.
-    if ((this.domElement as any).ownerDocument?.defaultView
-          ?.navigator?.xr?.isSessionSupported) {
-      // Check if an XR session is currently active via renderer
-      // We rely on the controller listener added in initXRController.
-      // For desktop (no active session) we proceed normally.
-    }
-    
     this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
     this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
     
@@ -91,7 +82,6 @@ export class InteractionSystem {
     }
     
     const hit = intersects[0];
-    
     if (hit.instanceId !== undefined) {
       this.onSelect?.(hit.instanceId);
     }
