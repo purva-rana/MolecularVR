@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { parseWithMolstar } from "../molstar/molstarParser";
+import { MolstarParser } from "../molstar/molstarParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
@@ -8,6 +8,8 @@ import {atomsToFloat32} from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
 
 export class MoleculeController {
+  private parser = new MolstarParser();
+
   private scene: THREE.Scene;
 
   private atoms: Atom[] = [];
@@ -28,7 +30,9 @@ export class MoleculeController {
   }
 
   async loadFromFile(file: File) {
-    const result = await parseWithMolstar(file);
+    
+    const result = await this.parser.parseFile(file);
+    this.parser.dispose();
 
     this.atoms = result.atoms;
     this.bonds = result.bonds;
