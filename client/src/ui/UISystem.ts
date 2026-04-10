@@ -54,7 +54,7 @@ export class UISystem {
     paneContainer.style.top = "16px";
     paneContainer.style.right = "16px";
     // paneContainer.style.width = "230px";
-    paneContainer.style.zIndex = "1000";
+    paneContainer.style.zIndex = "1001";
     paneContainer.style.fontSize = "11px";
     paneContainer.style.fontFamily = "helvetica nueue, segoe ui, sans-serif";
     // paneContainer.style.padding = "4px";
@@ -267,11 +267,12 @@ export class UISystem {
       padding: "10px 14px",
       background: "rgba(13,13,13,0.88)",
       color: "white",
+      font: "14px/1.4 system-ui, sans-serif",
       borderRadius: "10px",
       border: "0.5px solid rgba(255,255,255,0.1)",
       display: "none",
       minWidth: "160px",
-      fontFamily: "system-ui, sans-serif",
+      // fontFamily: "system-ui, sans-serif",
       backdropFilter: "blur(8px)",
       zIndex: "999",
     });
