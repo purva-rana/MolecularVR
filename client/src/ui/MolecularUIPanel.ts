@@ -3,6 +3,9 @@ import ThreeMeshUI from "three-mesh-ui";
 import type { MoleculeController } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
 
+const FONT_JSON = "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.json";
+const FONT_PNG  = "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.png";
+
 // Colors matching the mockup design tokens
 const Colors = {
   panelBg: new THREE.Color(0x0d0d0d),
@@ -89,6 +92,7 @@ export class MolecularUIPanel {
   private scene: THREE.Scene;
 
   private infoText!: ThreeMeshUI.Text;
+   private fontsReady = false;
 
   constructor(moleculeController: MoleculeController, scene: THREE.Scene) {
     this.moleculeController = moleculeController;
@@ -101,16 +105,42 @@ export class MolecularUIPanel {
       borderRadius: 0.016,
       backgroundColor: Colors.panelBg,
       backgroundOpacity: 0.92,
-      fontFamily: '/fonts/Roboto-msdf.json',
-      fontTexture: '/fonts/Roboto-msdf.png',
+      fontFamily: FONT_JSON,
+      fontTexture: FONT_PNG,
+      // fontFamily: 'https://unpkg.com/three-mesh-ui@7.1.4/examples/assets/Roboto-msdf.json',
+      // fontTexture: 'https://unpkg.com/three-mesh-ui@7.1.4/examples/assets/Roboto-msdf.png',
       contentDirection: "column",
       justifyContent: "start",
       alignItems: "center",
     });
   }
 
+  async waitForFonts(): Promise<void> {
+    // ThreeMeshUI.update() must run for the font loader to process responses.
+    // We poll until the FontLibrary reports all fonts loaded.
+    return new Promise((resolve) => {
+      const check = () => {
+        ThreeMeshUI.update();
+        // FontLibrary.loaded is true once all registered font assets are ready
+        if ((ThreeMeshUI as any).FontLibrary?.loaded !== false) {
+          // Extra safety: wait one more frame for GPU texture upload
+          requestAnimationFrame(() => {
+            this.fontsReady = true;
+            resolve();
+          });
+        } else {
+          requestAnimationFrame(check);
+        }
+      };
+      requestAnimationFrame(check);
+    });
+  }
+
   // -- Build UI structure ------------------------------------------------------------------------------
   build(): void {
+    if (!this.fontsReady) {
+      console.warn("[MolecularUIPanel] build() called before fonts ready — text may be broken");
+    }
     console.log('[UI] Building MolecularUIPanel...');
     this.addHeader("MolecularVR");
     this.addDivider();
@@ -158,9 +188,9 @@ export class MolecularUIPanel {
     this.addDivider();
     this.addSectionLabel("TRAJECTORY");
     this.addButtonRow([
-      { label: "⏮", onSelect: () => { } },
-      { label: "▶", onSelect: () => { } },
-      { label: "⏭", onSelect: () => { } },
+      { label: "<<", onSelect: () => { } },
+      { label: ">", onSelect: () => { } },
+      { label: ">>", onSelect: () => { } },
     ]);
     this.addDivider();
     this.addAtomInfoSection();
@@ -229,7 +259,7 @@ export class MolecularUIPanel {
       width: PANEL_W - PAD * 2,
       height: ROW_H,
       contentDirection: "row",
-      justifyContent: "space-between",
+      justifyContent: "space-evenly",
       alignItems: "center",
       backgroundOpacity: 0,
       margin: 0.003,

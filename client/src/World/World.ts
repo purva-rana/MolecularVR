@@ -111,10 +111,12 @@ export class World {
 
     // -- VR panel (built before session starts so fonts preload )-----------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
-    this.vrPanel.build();
-    this.vrPanel.hide(); // start hidden, shown on XR session start
     this.scene.add(this.vrPanel.root);
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
+    this.vrPanel.hide(); // start hidden, shown on XR session start
+
+    await this.vrPanel.waitForFonts();
+    this.vrPanel.build();
     
     console.log('[World] VR Panel initialized');
 
