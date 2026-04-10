@@ -75,9 +75,9 @@ export class World {
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("1UBQ.pdb");
+    const response = await fetch("abeta_10ns.gro");
     const blob = await response.blob();
-    const file = new File([blob], "1UBQ.pdb");
+    const file = new File([blob], "abeta_10ns.gro");
 
     // Load molecule
     await this.moleculeController.loadFromFile(file);
@@ -118,12 +118,26 @@ export class World {
       this.ui.setDOMPanelVisible(false);
 
       // Disable orbit controls — XR has its own locomotion
+      //      // If you have a three-mesh-ui panel, detach from camera → world space
+      // const meshPanel = this.ui.getMeshUIPanel();
+      // if (meshPanel) {
+      //   this.scene.attach(meshPanel);
+      //   meshPanel.position.set(1.4, 1.3, -1.8);   // right of molecule, eye height
+      //   meshPanel.rotation.y = -0.3;
+      // }
       this.controls.enabled = false;
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
       this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
+
+      //      const meshPanel = this.ui.getMeshUIPanel();
+      // if (meshPanel) {
+      //   this.camera.attach(meshPanel);
+      //   meshPanel.position.set(0.38, 0.02, -0.8); // screen-space right
+      //   meshPanel.rotation.set(0, 0, 0);
+      // }
     });
 
     this.keyboard.register("f", () => this.ui.toggleFullscreen());
