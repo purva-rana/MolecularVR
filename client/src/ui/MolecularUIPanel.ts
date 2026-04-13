@@ -187,11 +187,11 @@ export class MolecularUIPanel {
     );
     this.addDivider();
     this.addSectionLabel("TRAJECTORY");
-    this.addButtonRow([
-      { label: "<<", onSelect: () => { } },
-      { label: ">", onSelect: () => { } },
-      { label: ">>", onSelect: () => { } },
-    ]);
+    // this.addButtonRow([
+    //   { label: "<<", onSelect: () => { } },
+    //   { label: ">", onSelect: () => { } },
+    //   { label: ">>", onSelect: () => { } },
+    // ]);
     this.addDivider();
     this.addAtomInfoSection();
     console.log('[UI] Panel build complete. Interactables:', this.interactables.length);
@@ -259,7 +259,7 @@ export class MolecularUIPanel {
       width: PANEL_W - PAD * 2,
       height: ROW_H,
       contentDirection: "row",
-      justifyContent: "space-evenly",
+      // justifyContent: "space-evenly",
       alignItems: "center",
       backgroundOpacity: 0,
       margin: 0.003,
@@ -338,7 +338,7 @@ export class MolecularUIPanel {
       width: PANEL_W - PAD * 2,
       height: ROW_H,
       contentDirection: "row",
-      justifyContent: "space-between",
+      // justifyContent: "space-between",
       alignItems: "center",
       backgroundOpacity: 0,
       margin: 0.003,
