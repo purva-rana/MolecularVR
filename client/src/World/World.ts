@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { VRButton } from "three/addons/webxr/VRButton.js";
+import ThreeMeshUI from "three-mesh-ui";
 
 import { createCamera } from "./baseComponents/camera";
 import { createRenderer } from "./baseComponents/renderer";
@@ -11,8 +12,27 @@ import { MoleculeController } from "./MoleculeController";
 // import { Cube } from "../components/Cube";
 import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
+import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 import { KeyboardSystem } from "./KeyboardSystem";
 // import { MolecularUIPanel } from "../ui/MolecularUIPanel";
+
+// -- VR Controls design ---------------------------------------------------------------------
+//
+//  Trigger (select)     → atom selection (via InteractionSystem)
+//  Squeeze (hold)       → molecule rotation: while held, thumbstick X/Y rotates group
+//  Thumbstick           → when squeeze held: rotate molecule
+//                       → when free: orbit camera / walk (headset handles roomscale)
+//  Grip drag            → not implemented (phase 3)
+//
+//  Locomotion: WebXR roomscale handles physical walk automatically.
+//  For non-roomscale headsets, thumbstick free-locomotion is a future addition.
+//
+//  Spawn position: camera placed so molecule (centered at origin) is clearly
+//  in front at ~1.5m distance, at comfortable eye height.
+// ----------------------------------------------------------------------------------------------
+
+const VR_PANEL_POS = new THREE.Vector3(1.1, 1.35, -1.5);  // right of molecule, eye height
+const VR_PANEL_ROT_Y = -0.3;   // slight inward angle toward viewer
 
 export class World {
   private scene: THREE.Scene;
@@ -25,6 +45,7 @@ export class World {
   private moleculeController!: MoleculeController;
   private interaction!: InteractionSystem;
   private ui!: UISystem;
+  private vrPanel!: MolecularUIPanel;
 
   private ambient!: THREE.AmbientLight;
   private hemi!: THREE.HemisphereLight;
@@ -32,7 +53,9 @@ export class World {
 
   private VRButton!: HTMLElement;
   private onResizeBound = () => this.onResize();
-  // private uiPanel!: MolecularUIPanel;
+
+  // VR controller state for squeeze-to-rotate
+  private squeezeHeld = false;
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -67,22 +90,38 @@ export class World {
 
     // Window Resizer
     window.addEventListener("resize", this.onResizeBound);
-
+    this.onResize(); // set initial size
     this.init(container);
   }
 
   private async init(container: HTMLElement) {
+    console.log('[World] Initializing...');
+
+    // -- Molecule loading -----------------------------------------------------------
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("1UBQ.pdb");
+    const response = await fetch("abeta_10ns.gro");
     const blob = await response.blob();
-    const file = new File([blob], "1UBQ.pdb");
+    const file = new File([blob], "abeta_10ns.gro");
 
     // Load molecule
     await this.moleculeController.loadFromFile(file);
+    console.log('[World] MoleculeController created');
 
-    // Initialize interaction system
+
+    // -- VR panel (built before session starts so fonts preload )-----------------
+    this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
+    this.scene.add(this.vrPanel.root);
+    this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
+    this.vrPanel.hide(); // start hidden, shown on XR session start
+
+    await this.vrPanel.waitForFonts();
+    this.vrPanel.build();
+    
+    console.log('[World] VR Panel initialized');
+
+    // -- Initialize interaction system ( Desktop + VR) ------------------------------
     this.interaction = new InteractionSystem(
       this.camera,
       this.renderer.domElement,
@@ -93,39 +132,75 @@ export class World {
       this.moleculeController.getAtomRenderer().mesh,
       (index) => {
         this.moleculeController.handleAtomSelection(index);
-
-        this.ui.updateInfoPanel(index, this.moleculeController.getAtoms());
+        // Update both DOM panel (desktop) and VR mesh panel
+        this.ui?.updateInfoPanel(index, this.moleculeController.getAtoms());
+        this.vrPanel?.updateAtomInfo(index, this.moleculeController.getAtoms());
       },
     );
 
-    // XR controller setup
-    const xrController = this.renderer.xr.getController(0);
-    this.interaction.initXRController(xrController);
-    this.scene.add(xrController);
+    console.log('[World] Interaction system initialized');
 
-    // ui manager (DOM)
+    // XR controller setup
+    // VR Controller 0 - trigger for atom selection
+    const xrController0 = this.renderer.xr.getController(0);
+    this.scene.add(xrController0);
+    this.interaction.initXRController(xrController0);
+    // VR controller 0 — squeeze for molecule rotation, thumbstick for rotate
+    this.initVRMoleculeControls(xrController0);
+
+    // VR controller 1 — optional second controller (mirror controls)
+    const xrController1 = this.renderer.xr.getController(1);
+    this.scene.add(xrController1);
+    this.interaction.initXRController(xrController1);
+
+    console.log('[World] XR controllers initialized');
+
+    // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
+    this.loop.updatables.push({
+      tick: () => this.tickVRPanel(xrController0),
+    });
+
+    // -- ui manager (DOM) ------------------------------------------------------
     this.ui = new UISystem(container, this.moleculeController, this.scene, {
       ambient: this.ambient,
       hemi: this.hemi,
       keyLight: this.keyLight,
     });
     this.ui.init();
+    console.log('[World] DOM UI system initialized');
 
-    // ── Dual-mode: swap DOM ↔ in-world UI on XR session events ───────────────
+    // -- Developer watermark ------------------------------------------------------
+    this.addDevCredit(container);
+
+    // -- Dual-mode: swap DOM ↔ in-world UI on XR session events -----------------
     this.renderer.xr.addEventListener("sessionstart", () => {
-      // Hide Tweakpane + DOM overlays — they're invisible inside a headset.
-      // The three-mesh-ui panel (MolecularUIPanel, phase 2) takes over here.
-      this.ui.setDOMPanelVisible(false);
+      console.log('[World] XR session started');
 
-      // Disable orbit controls — XR has its own locomotion
+      // Hide DOM controls - invisible inside a headset.
+      this.ui.setDOMPanelVisible(false);
       this.controls.enabled = false;
+
+      this.vrPanel.show();
+
+      // Position camera reference so molecule is in front, not inside
+      this.moleculeController.group.position.set(0, 1.2, -2.0);
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
       this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
+      this.vrPanel.hide();
+
+      // Restore molecule position for desktop mode
+      this.moleculeController.group.position.set(0, 0, 0);
     });
 
+    // -- ThreeMeshUI update - must run every frame for interaction to work -------------------------
+    this.loop.updatables.push({
+      tick: () => ThreeMeshUI.update(),
+    });
+
+    // -- Keyboard shortcuts ------------------------------------------------------
     this.keyboard.register("f", () => this.ui.toggleFullscreen());
 
     const ROT_SPEED = 0.05;
@@ -150,6 +225,8 @@ export class World {
     this.controls.target.set(0, 0, 0);
     this.controls.update();
 
+    console.log('[World] Initialization complete. Scene contains', this.scene.children.length, 'objects');
+
     /* Example cube to test interaction system, can be removed later 
     const cube = new Cube();
     cube.mesh.position.set(0, 1.6, -2);
@@ -159,7 +236,102 @@ export class World {
     */
   }
 
+  // -- VR molecule controls ---------------------------------------------------------------
+  // Squeeze (grip button) held → thumbstick rotates the molecule group.
+  // This is non-locomotion so it doesn't interfere with roomscale walking.
+  private initVRMoleculeControls(controller: THREE.XRTargetRaySpace): void {
+    controller.addEventListener("squeezestart", () => { 
+      this.squeezeHeld = true; 
+      console.log('[World - VR] Squeeze started');
+    });
+    controller.addEventListener("squeezeend", () => { 
+      this.squeezeHeld = false; 
+      console.log('[World - VR] Squeeze ended');
+    });
+    // Thumbstick / joystick values are read per-frame via gamepad API in tickVRPanel
+  }
+
+  private tickVRPanel(controller: THREE.XRTargetRaySpace): void {
+    if (!this.renderer.xr.isPresenting) return; // only run in XR mode
+
+    // -- Thumbstick rotation while squeeze held ------------------------------------------------
+    const session = this.renderer.xr.getSession();
+    if (session) {
+      for (const source of session.inputSources) {
+        if (!source.gamepad) continue;
+        const axes = source.gamepad.axes;
+        // axes[2] = thumbstick X, axes[3] = thumbstick Y (standard mapping), axes[0] and axes[1] are typically for trackpad input
+        const tx = axes[2] ?? 0;
+        const ty = axes[3] ?? 0;
+
+        if (this.squeezeHeld && (Math.abs(tx) > 0.1 || Math.abs(ty) > 0.1)) {
+          this.moleculeController.rotate("y", tx * 0.04);
+          this.moleculeController.rotate("x", ty * 0.04);
+        }
+      }
+    }
+
+    // -- VR panel raycasting ---------------------------------------------------------------
+    if (!this.vrPanel || !this.renderer.xr.isPresenting) return;
+
+    const raycaster = new THREE.Raycaster();
+    const origin = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+
+    controller.getWorldPosition(origin);
+    controller.getWorldDirection(direction);
+    raycaster.set(origin, direction);
+
+    // Collect all mesh children of interactable blocks in the VR panel for raycasting
+    // const interactableMeshes: THREE.Mesh[] = [];
+    const meshTargets: THREE.Object3D[] = [];
+    for (const item of this.vrPanel.interactables) {
+      item.block.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) meshTargets.push(obj);
+      });
+    }
+
+    const intersects = raycaster.intersectObjects(meshTargets, false);
+
+    // Reset all to idle
+    for (const item of this.vrPanel.interactables) {
+      (item.block as any).setState?.("idle");
+    }
+
+    if (intersects.length > 0) {
+      // Find which interactable owns the hit mesh
+      const hitObj = intersects[0].object;
+      for (const item of this.vrPanel.interactables) {
+        let found = false;
+        item.block.traverse((obj) => { if (obj === hitObj) found = true; });
+        if (found) {
+          (item.block as any).setState?.("hovered");
+          break;
+        }
+      }
+    }
+  }
+
+  private addDevCredit(container: HTMLElement): void {
+    const ele = document.createElement("div");
+    ele.textContent = "MolecularVR - Purva Rana, 2026";
+    Object.assign(ele.style, {
+      position: "absolute",
+      bottom: "18px",
+      right: "20px",
+      fontSize: "11px",
+      fontFamily: "system-ui, sans-serif",
+      color: "rgba(255,255,255,0.18)",
+      letterSpacing: "0.06em",
+      userSelect: "none",
+      pointerEvents: "none",
+      zIndex: "500",
+    });
+    container.appendChild(ele);
+  }
+
   start(): void {
+    console.log('[World] Starting render loop');
     this.loop.start();
     console.log(this.scene.children);
   }
@@ -176,6 +348,7 @@ export class World {
     this.interaction?.dispose();
     this.keyboard?.dispose();
     this.moleculeController?.dispose();
+    this.vrPanel?.dispose();
     this.ui?.dispose();
     this.controls.dispose();
     this.renderer.dispose();

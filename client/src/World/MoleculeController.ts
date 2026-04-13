@@ -54,17 +54,11 @@ export class MoleculeController {
     this.bondRenderer.mesh.position.sub(center);
   }
 
-  getAtoms() {
-    return this.atoms;
-  }
+  getAtoms() { return this.atoms; }
 
-  getAtomRenderer() {
-    return this.atomRenderer;
-  }
+  getAtomRenderer() { return this.atomRenderer; }
 
-  getBondRenderer() {
-    return this.bondRenderer;
-  }
+  getBondRenderer() { return this.bondRenderer; }
 
   rotate(axis: "x" | "y" | "z", angle: number) {
     if (!this.group) return;
@@ -77,11 +71,7 @@ export class MoleculeController {
     this.atomRenderer.mesh.visible = true;
     this.bondRenderer.mesh.visible = mode === "ball-stick";
 
-    if (mode === "spacefill") {
-      this.atomRenderer.setScale(0.8);
-    } else {
-      this.atomRenderer.setScale(0.3);
-    }
+    this.atomRenderer.setScale(mode === "spacefill" ? 1.0 : 0.4);
   }
 
   setColorScheme(mode: "cpk" | "elemental" | "custom") {
@@ -107,6 +97,12 @@ export class MoleculeController {
     );
 
     this.bondRenderer.updateColors(this.atoms, this.scheme);
+
+    if (this.selectedAtom !== null) {
+      const color = new THREE.Color(0xffff00);
+      this.atomRenderer.mesh.setColorAt(this.selectedAtom, color);
+      this.atomRenderer.mesh.instanceColor!.needsUpdate = true;
+    }
   }
 
   setVisibility(type: "atoms" | "bonds", visible: boolean) {
@@ -140,7 +136,7 @@ export class MoleculeController {
 
     // Reset previous
     if (this.selectedAtom !== null) {
-      const element = this.atoms[this.selectedAtom].element;
+      const element = this.atoms[this.selectedAtom].element.toUpperCase();
       color.setHex(this.scheme[element] ?? 0xffffff);
       mesh.setColorAt(this.selectedAtom, color);
     }
@@ -156,7 +152,7 @@ export class MoleculeController {
     if (this.selectedAtom === null) return;
 
     const mesh = this.atomRenderer.mesh;
-    const element = this.atoms[this.selectedAtom].element;
+    const element = this.atoms[this.selectedAtom].element.toUpperCase();
     const color = new THREE.Color(this.scheme[element] ?? 0xffffff);
     mesh.setColorAt(this.selectedAtom, color);
 
