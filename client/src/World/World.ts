@@ -14,6 +14,7 @@ import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 import { KeyboardSystem } from "./KeyboardSystem";
+// import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 
 // -- VR Controls design ---------------------------------------------------------------------
 //
