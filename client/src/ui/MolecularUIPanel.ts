@@ -388,48 +388,48 @@ export class MolecularUIPanel {
   }
 
   // A row of simple action buttons (trajectory controls etc.)
-  private addButtonRow(buttons: Array<{ label: string; onSelect: () => void }>): void {
-    const row = makeBlock({
-      width: PANEL_W - PAD * 2,
-      height: ROW_H,
-      contentDirection: "row",
-      justifyContent: "center",
-      alignItems: "center",
-      backgroundOpacity: 0,
-      margin: 0.003,
-      gap: 0.008,
-    });
+  // private addButtonRow(buttons: Array<{ label: string; onSelect: () => void }>): void {
+  //   const row = makeBlock({
+  //     width: PANEL_W - PAD * 2,
+  //     height: ROW_H,
+  //     contentDirection: "row",
+  //     justifyContent: "center",
+  //     alignItems: "center",
+  //     backgroundOpacity: 0,
+  //     margin: 0.003,
+  //     gap: 0.008,
+  //   });
 
-    for (const btn of buttons) {
-      const block = makeBlock({
-        width: 0.054,
-        height: BTN_H,
-        borderRadius: 0.019,
-        backgroundColor: Colors.sectionBg,
-        backgroundOpacity: 0.8,
-        justifyContent: "center",
-        alignItems: "center",
-      });
-      block.add(makeText(btn.label, { fontSize: 0.014, fontColor: Colors.textDim }));
+  //   for (const btn of buttons) {
+  //     const block = makeBlock({
+  //       width: 0.054,
+  //       height: BTN_H,
+  //       borderRadius: 0.019,
+  //       backgroundColor: Colors.sectionBg,
+  //       backgroundOpacity: 0.8,
+  //       justifyContent: "center",
+  //       alignItems: "center",
+  //     });
+  //     block.add(makeText(btn.label, { fontSize: 0.014, fontColor: Colors.textDim }));
 
-      setupState(block, { state: "idle" });
-      setupState(block, { state: "hovered", attributes: { backgroundColor: Colors.hover, backgroundOpacity: 1 } });
-      setupState(block, {
-        state: "selected",
-        attributes: { backgroundColor: Colors.accent, backgroundOpacity: 0.9 },
-        onSet: () => {
-          btn.onSelect();
-          setTimeout(() => setState(block, "idle"), 150);
-        },
-      });
-      setState(block, "idle");
+  //     setupState(block, { state: "idle" });
+  //     setupState(block, { state: "hovered", attributes: { backgroundColor: Colors.hover, backgroundOpacity: 1 } });
+  //     setupState(block, {
+  //       state: "selected",
+  //       attributes: { backgroundColor: Colors.accent, backgroundOpacity: 0.9 },
+  //       onSet: () => {
+  //         btn.onSelect();
+  //         setTimeout(() => setState(block, "idle"), 150);
+  //       },
+  //     });
+  //     setState(block, "idle");
 
-      this.interactables.push({ block, onSelect: btn.onSelect });
-      row.add(block);
-    }
+  //     this.interactables.push({ block, onSelect: btn.onSelect });
+  //     row.add(block);
+  //   }
 
-    this.root.add(row);
-  }
+  //   this.root.add(row);
+  // }
 
   // Atom info area — updated via updateAtomInfo()
   private addAtomInfoSection(): void {
