@@ -20,11 +20,11 @@ const Colors = {
   btnActive: new THREE.Color(0x1d9e75),
 };
 
-const PANEL_W = 0.38; // metres in VR world
-const PANEL_H = 0.52;
-const PAD = 0.012;
-const ROW_H = 0.044;
-const BTN_H = 0.038;
+const PANEL_W = 0.45; // metres in VR world (was 0.38)
+const PANEL_H = 0.58; // (was 0.52)
+const PAD = 0.014; // (was 0.012)
+const ROW_H = 0.048; // (was 0.044)
+const BTN_H = 0.042; // (was 0.038)
 
 // -- Helper functions -----------------------------------------------------------------------------
 /**
@@ -187,11 +187,11 @@ export class MolecularUIPanel {
     );
     this.addDivider();
     this.addSectionLabel("TRAJECTORY");
-    // this.addButtonRow([
-    //   { label: "<<", onSelect: () => { } },
-    //   { label: ">", onSelect: () => { } },
-    //   { label: ">>", onSelect: () => { } },
-    // ]);
+    this.addButtonRow([
+      { label: "Start", onSelect: () => { } },
+      { label: "Play", onSelect: () => { } },
+      { label: "End", onSelect: () => { } },
+    ]);
     this.addDivider();
     this.addAtomInfoSection();
     console.log('[UI] Panel build complete. Interactables:', this.interactables.length);
@@ -202,7 +202,7 @@ export class MolecularUIPanel {
   private addHeader(title: string): void {
     const row = makeBlock({
       width: PANEL_W - PAD * 2,
-      height: 0.046,
+      height: 0.052,
       contentDirection: "row",
       justifyContent: "center",
       alignItems: "center",
@@ -211,7 +211,7 @@ export class MolecularUIPanel {
     });
     row.add(
       makeText(title, {
-        fontSize: 0.018,
+        fontSize: 0.022,
         fontColor: Colors.textMain,
       }),
     );
@@ -232,7 +232,7 @@ export class MolecularUIPanel {
   private addSectionLabel(text: string): void {
     const row = makeBlock({
       width: PANEL_W - PAD * 2,
-      height: 0.022,
+      height: 0.026,
       contentDirection: "row",
       justifyContent: "start",
       alignItems: "center",
@@ -241,7 +241,7 @@ export class MolecularUIPanel {
     });
     row.add(
       makeText(text, {
-        fontSize: 0.009,
+        fontSize: 0.011,
         fontColor: Colors.textDim,
       }),
     );
@@ -259,13 +259,21 @@ export class MolecularUIPanel {
       width: PANEL_W - PAD * 2,
       height: ROW_H,
       contentDirection: "row",
-      // justifyContent: "space-evenly",
+      justifyContent: "start",
       alignItems: "center",
       backgroundOpacity: 0,
       margin: 0.003,
     });
 
-    row.add(makeText(label, { fontSize: 0.011, fontColor: Colors.textDim }));
+    row.add(makeText(label, { fontSize: 0.013, fontColor: Colors.textDim }));
+
+    // Spacer to separate label from buttons
+    const spacer = makeBlock({
+      width: (PANEL_W - PAD * 2) * 0.1,
+      height: 0.01,
+      backgroundOpacity: 0,
+    });
+    row.add(spacer);
 
     const btnW = ((PANEL_W - PAD * 2) * 0.58) / options.length - 0.004;
 
@@ -286,7 +294,7 @@ export class MolecularUIPanel {
 
       btn.add(
         makeText(opt.label, {
-          fontSize: 0.01,
+          fontSize: 0.012,
           fontColor: isActive ? new THREE.Color(0xffffff) : Colors.textDim,
         }),
       );
@@ -338,18 +346,26 @@ export class MolecularUIPanel {
       width: PANEL_W - PAD * 2,
       height: ROW_H,
       contentDirection: "row",
-      // justifyContent: "space-between",
+      justifyContent: "start",
       alignItems: "center",
       backgroundOpacity: 0,
       margin: 0.003,
     });
 
-    row.add(makeText(label, { fontSize: 0.011, fontColor: Colors.textDim }));
+    row.add(makeText(label, { fontSize: 0.013, fontColor: Colors.textDim }));
+
+    // Spacer to push toggle to right
+    const spacer = makeBlock({
+      width: (PANEL_W - PAD * 2) * 0.55,
+      height: 0.01,
+      backgroundOpacity: 0,
+    });
+    row.add(spacer);
 
     const toggle = makeBlock({
-      width: 0.052,
-      height: 0.026,
-      borderRadius: 0.013,
+      width: 0.058,
+      height: 0.030,
+      borderRadius: 0.015,
       backgroundColor: current ? Colors.accent : Colors.sectionBg,
       backgroundOpacity: 0.9,
       justifyContent: "center",
@@ -357,7 +373,7 @@ export class MolecularUIPanel {
     });
 
     const indicator = makeText(current ? "ON" : "OFF", {
-      fontSize: 0.009,
+      fontSize: 0.012,
       fontColor: current ? new THREE.Color(0xffffff) : Colors.textDim,
     });
     toggle.add(indicator);
@@ -388,54 +404,54 @@ export class MolecularUIPanel {
   }
 
   // A row of simple action buttons (trajectory controls etc.)
-  // private addButtonRow(buttons: Array<{ label: string; onSelect: () => void }>): void {
-  //   const row = makeBlock({
-  //     width: PANEL_W - PAD * 2,
-  //     height: ROW_H,
-  //     contentDirection: "row",
-  //     justifyContent: "center",
-  //     alignItems: "center",
-  //     backgroundOpacity: 0,
-  //     margin: 0.003,
-  //     gap: 0.008,
-  //   });
+  private addButtonRow(buttons: Array<{ label: string; onSelect: () => void }>): void {
+    const row = makeBlock({
+      width: PANEL_W - PAD * 2,
+      height: ROW_H,
+      contentDirection: "row",
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundOpacity: 0,
+      margin: 0.003,
+      gap: 0.008,
+    });
 
-  //   for (const btn of buttons) {
-  //     const block = makeBlock({
-  //       width: 0.054,
-  //       height: BTN_H,
-  //       borderRadius: 0.019,
-  //       backgroundColor: Colors.sectionBg,
-  //       backgroundOpacity: 0.8,
-  //       justifyContent: "center",
-  //       alignItems: "center",
-  //     });
-  //     block.add(makeText(btn.label, { fontSize: 0.014, fontColor: Colors.textDim }));
+    for (const btn of buttons) {
+      const block = makeBlock({
+        width: 0.062,
+        height: BTN_H,
+        borderRadius: 0.021,
+        backgroundColor: Colors.sectionBg,
+        backgroundOpacity: 0.8,
+        justifyContent: "center",
+        alignItems: "center",
+      });
+      block.add(makeText(btn.label, { fontSize: 0.016, fontColor: Colors.textDim }));
 
-  //     setupState(block, { state: "idle" });
-  //     setupState(block, { state: "hovered", attributes: { backgroundColor: Colors.hover, backgroundOpacity: 1 } });
-  //     setupState(block, {
-  //       state: "selected",
-  //       attributes: { backgroundColor: Colors.accent, backgroundOpacity: 0.9 },
-  //       onSet: () => {
-  //         btn.onSelect();
-  //         setTimeout(() => setState(block, "idle"), 150);
-  //       },
-  //     });
-  //     setState(block, "idle");
+      setupState(block, { state: "idle" });
+      setupState(block, { state: "hovered", attributes: { backgroundColor: Colors.hover, backgroundOpacity: 1 } });
+      setupState(block, {
+        state: "selected",
+        attributes: { backgroundColor: Colors.accent, backgroundOpacity: 0.9 },
+        onSet: () => {
+          btn.onSelect();
+          setTimeout(() => setState(block, "idle"), 150);
+        },
+      });
+      setState(block, "idle");
 
-  //     this.interactables.push({ block, onSelect: btn.onSelect });
-  //     row.add(block);
-  //   }
+      this.interactables.push({ block, onSelect: btn.onSelect });
+      row.add(block);
+    }
 
-  //   this.root.add(row);
-  // }
+    this.root.add(row);
+  }
 
   // Atom info area — updated via updateAtomInfo()
   private addAtomInfoSection(): void {
     const container = makeBlock({
       width: PANEL_W - PAD * 2,
-      height: 0.072,
+      height: 0.085,
       backgroundColor: Colors.sectionBg,
       backgroundOpacity: 0.6,
       borderRadius: 0.008,
@@ -446,7 +462,7 @@ export class MolecularUIPanel {
     });
 
     this.infoText = makeText("Select an atom", {
-      fontSize: 0.010,
+      fontSize: 0.012,
       fontColor: Colors.textDim,
     });
     container.add(this.infoText);

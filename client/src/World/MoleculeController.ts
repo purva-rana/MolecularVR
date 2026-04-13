@@ -3,6 +3,7 @@ import { MolstarParser } from "../molstar/molstarParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
+import { OutlineHighlight } from "../renderer/OutlineHighlight";
 import type { Atom, Bond } from "../molstar/molstarUtils";
 import {atomsToFloat32} from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
@@ -16,6 +17,7 @@ export class MoleculeController {
 
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
+  private highlighter!: OutlineHighlight;
 
   private selectedAtom: number | null = null;
   private scheme: Record<string, number> = CPK_COLORS;
@@ -38,9 +40,11 @@ export class MoleculeController {
 
     this.atomRenderer = new AtomRenderer(positions, elements);
     this.bondRenderer = new BondRenderer(this.atoms, this.bonds);
+    this.highlighter = new OutlineHighlight();
 
     this.group.clear();
     this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
+    this.highlighter.addToScene(this.scene);
 
     this.centerMolecule(positions);
 
@@ -60,6 +64,8 @@ export class MoleculeController {
 
   getBondRenderer() { return this.bondRenderer; }
 
+  getHighlighter() { return this.highlighter; }
+
   rotate(axis: "x" | "y" | "z", angle: number) {
     if (!this.group) return;
     this.group.rotation[axis] += angle;
@@ -71,7 +77,13 @@ export class MoleculeController {
     this.atomRenderer.mesh.visible = true;
     this.bondRenderer.mesh.visible = mode === "ball-stick";
 
-    this.atomRenderer.setScale(mode === "spacefill" ? 1.0 : 0.4);
+    const newScale = mode === "spacefill" ? 1.0 : 0.4;
+    this.atomRenderer.setScale(newScale);
+
+    //reapply highlight if an atom is selected
+    if (this.selectedAtom !== null) {
+      this.highlighter.highlight(this.selectedAtom, this.atomRenderer.mesh, 1.5);
+    }
   }
 
   setColorScheme(mode: "cpk" | "elemental" | "custom") {
@@ -98,11 +110,11 @@ export class MoleculeController {
 
     this.bondRenderer.updateColors(this.atoms, this.scheme);
 
-    if (this.selectedAtom !== null) {
-      const color = new THREE.Color(0xffff00);
-      this.atomRenderer.mesh.setColorAt(this.selectedAtom, color);
-      this.atomRenderer.mesh.instanceColor!.needsUpdate = true;
-    }
+    // if (this.selectedAtom !== null) {
+    //   const color = new THREE.Color(0xffff00);
+    //   this.atomRenderer.mesh.setColorAt(this.selectedAtom, color);
+    //   this.atomRenderer.mesh.instanceColor!.needsUpdate = true;
+    // }
   }
 
   setVisibility(type: "atoms" | "bonds", visible: boolean) {
@@ -131,36 +143,18 @@ export class MoleculeController {
   };
 
   private highlightAtom(index: number) {
-    const mesh = this.atomRenderer.mesh;
-    const color = new THREE.Color();
-
-    // Reset previous
-    if (this.selectedAtom !== null) {
-      const element = this.atoms[this.selectedAtom].element.toUpperCase();
-      color.setHex(this.scheme[element] ?? 0xffffff);
-      mesh.setColorAt(this.selectedAtom, color);
-    }
-
-    // highlight new
-    color.setHex(0xffff00);
-    mesh.setColorAt(index, color);
-    mesh.instanceColor!.needsUpdate = true;
+    this.highlighter.highlight(index, this.atomRenderer.mesh, 1.5);
     this.selectedAtom = index;
   }
 
   private clearSelection() {
     if (this.selectedAtom === null) return;
-
-    const mesh = this.atomRenderer.mesh;
-    const element = this.atoms[this.selectedAtom].element.toUpperCase();
-    const color = new THREE.Color(this.scheme[element] ?? 0xffffff);
-    mesh.setColorAt(this.selectedAtom, color);
-
-    mesh.instanceColor!.needsUpdate = true;
+    this.highlighter.clearHighlight();
     this.selectedAtom = null;
   }
 
   dispose() {
+    this.highlighter?.dispose();
     this.parser.dispose();
   }
 }

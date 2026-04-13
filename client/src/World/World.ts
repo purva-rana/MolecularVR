@@ -14,7 +14,6 @@ import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 import { KeyboardSystem } from "./KeyboardSystem";
-// import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 
 // -- VR Controls design ---------------------------------------------------------------------
 //
@@ -101,9 +100,9 @@ export class World {
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("abeta_10ns.gro");
+    const response = await fetch("1UBQ.pdb");
     const blob = await response.blob();
-    const file = new File([blob], "abeta_10ns.gro");
+    const file = new File([blob], "1UBQ.pdb");
 
     // Load molecule
     await this.moleculeController.loadFromFile(file);
@@ -118,7 +117,7 @@ export class World {
 
     await this.vrPanel.waitForFonts();
     this.vrPanel.build();
-    
+
     console.log('[World] VR Panel initialized');
 
     // -- Initialize interaction system ( Desktop + VR) ------------------------------
@@ -155,6 +154,11 @@ export class World {
 
     console.log('[World] XR controllers initialized');
 
+    // -- Highlight animation (pulsing effect) --------------------------------------
+    this.loop.updatables.push({
+      tick: (delta: number) => this.moleculeController.getHighlighter().animate(delta),
+    });
+
     // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
     this.loop.updatables.push({
       tick: () => this.tickVRPanel(xrController0),
@@ -180,6 +184,12 @@ export class World {
       this.ui.setDOMPanelVisible(false);
       this.controls.enabled = false;
 
+      // Attach panel to camera for VR (screen-space relative)
+      // this.camera.add(this.vrPanel.root);
+      // this.vrPanel.root.position.set(0.35, -0.1, -0.6); // Right of center, slightly down, in front
+      // this.vrPanel.root.rotation.set(0, -0.2, 0); // Slight angle inward
+
+
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
@@ -187,8 +197,14 @@ export class World {
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
+      console.log('[World] XR session ended');
       this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
+
+
+      // Detach panel from camera and hide
+      this.camera.remove(this.vrPanel.root);
+
       this.vrPanel.hide();
 
       // Restore molecule position for desktop mode
@@ -240,12 +256,12 @@ export class World {
   // Squeeze (grip button) held → thumbstick rotates the molecule group.
   // This is non-locomotion so it doesn't interfere with roomscale walking.
   private initVRMoleculeControls(controller: THREE.XRTargetRaySpace): void {
-    controller.addEventListener("squeezestart", () => { 
-      this.squeezeHeld = true; 
+    controller.addEventListener("squeezestart", () => {
+      this.squeezeHeld = true;
       console.log('[World - VR] Squeeze started');
     });
-    controller.addEventListener("squeezeend", () => { 
-      this.squeezeHeld = false; 
+    controller.addEventListener("squeezeend", () => {
+      this.squeezeHeld = false;
       console.log('[World - VR] Squeeze ended');
     });
     // Thumbstick / joystick values are read per-frame via gamepad API in tickVRPanel
@@ -253,6 +269,16 @@ export class World {
 
   private tickVRPanel(controller: THREE.XRTargetRaySpace): void {
     if (!this.renderer.xr.isPresenting) return; // only run in XR mode
+
+    const xrCamera = this.renderer.xr.getCamera();
+
+    xrCamera.getWorldPosition(this.vrPanel.root.position);
+    xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
+
+    // offset in front of user
+    this.vrPanel.root.translateZ(-0.6);
+    this.vrPanel.root.translateX(0.60);
+    // this.vrPanel.root.translateY(0);
 
     // -- Thumbstick rotation while squeeze held ------------------------------------------------
     const session = this.renderer.xr.getSession();
