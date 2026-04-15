@@ -154,11 +154,6 @@ export class World {
 
     console.log('[World] XR controllers initialized');
 
-    // -- Highlight animation (pulsing effect) --------------------------------------
-    // this.loop.updatables.push({
-    //   tick: (delta: number) => this.moleculeController.getHighlighter().animate(delta),
-    // });
-
     // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
     this.loop.updatables.push({
       tick: () => this.tickVRPanel(xrController0),
