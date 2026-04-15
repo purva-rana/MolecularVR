@@ -100,9 +100,9 @@ export class World {
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("1UBQ.pdb");
+    const response = await fetch("abeta_10ns.gro");
     const blob = await response.blob();
-    const file = new File([blob], "1UBQ.pdb");
+    const file = new File([blob], "abeta_10ns.gro");
 
     // Load molecule
     await this.moleculeController.loadFromFile(file);
@@ -155,9 +155,9 @@ export class World {
     console.log('[World] XR controllers initialized');
 
     // -- Highlight animation (pulsing effect) --------------------------------------
-    this.loop.updatables.push({
-      tick: (delta: number) => this.moleculeController.getHighlighter().animate(delta),
-    });
+    // this.loop.updatables.push({
+    //   tick: (delta: number) => this.moleculeController.getHighlighter().animate(delta),
+    // });
 
     // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
     this.loop.updatables.push({

@@ -82,7 +82,7 @@ export class MoleculeController {
 
     //reapply highlight if an atom is selected
     if (this.selectedAtom !== null) {
-      this.highlighter.highlight(this.selectedAtom, this.atomRenderer.mesh, 1.5);
+      this.highlighter.highlight(this.selectedAtom, this.atomRenderer.mesh);
     }
   }
 
@@ -131,8 +131,8 @@ export class MoleculeController {
 
   handleAtomSelection = (index: number | null) => {
     if (index === null) {
-      // if clicked on empty space, clear selection
-      this.clearSelection();
+    //   // if clicked on empty space, clear selection
+    //   // this.clearSelection();
       return;
     }
     if (this.selectedAtom === index) {
@@ -143,7 +143,7 @@ export class MoleculeController {
   };
 
   private highlightAtom(index: number) {
-    this.highlighter.highlight(index, this.atomRenderer.mesh, 1.5);
+    this.highlighter.highlight(index, this.atomRenderer.mesh);
     this.selectedAtom = index;
   }
 
