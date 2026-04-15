@@ -44,7 +44,7 @@ export class MoleculeController {
 
     this.group.clear();
     this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
-    this.highlighter.addToScene(this.scene);
+    this.highlighter.addToScene(this.group);
 
     this.centerMolecule(positions);
 
