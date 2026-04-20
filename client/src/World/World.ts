@@ -14,7 +14,6 @@ import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 import { KeyboardSystem } from "./KeyboardSystem";
-// import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 
 // -- VR Controls design ---------------------------------------------------------------------
 //
@@ -101,24 +100,38 @@ export class World {
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("abeta_10ns.gro");
-    const blob = await response.blob();
-    const file = new File([blob], "abeta_10ns.gro");
+    const topologyResponse = await fetch("abeta_10ns.gro");
+    const topologyBlob = await topologyResponse.blob();
+    const topologyFile = new File([topologyBlob], "abeta_10ns.gro");
 
-    // Load molecule
-    await this.moleculeController.loadFromFile(file);
-    console.log('[World] MoleculeController created');
+    // const trajectoryResponse = await fetch("abeta_10ns.xtc");
+    // const trajectoryBlob = await trajectoryResponse.blob();
+    // const trajectoryFile = new File([trajectoryBlob], "abeta_10ns.xtc");
 
+    // Load trajectory
+    await this.moleculeController.loadFromFile(topologyFile); // topology only
+    await this.moleculeController.loadTrajectoryFromJSON("trajectory.json"); 
+    console.log('[World] MoleculeController created with trajectory');
+
+    // Add trajectory player to animation loop
+    const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();
+    // trajectoryPlayer.play(); // start playing immediately, can add UI controls later to pause/seek
+    if (trajectoryPlayer) {
+      this.loop.updatables.push({
+        tick: () => trajectoryPlayer.tick(),
+      });
+    }
 
     // -- VR panel (built before session starts so fonts preload )-----------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
     this.scene.add(this.vrPanel.root);
+    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer); // 👈 ADD THIS
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
     this.vrPanel.hide(); // start hidden, shown on XR session start
 
     await this.vrPanel.waitForFonts();
     this.vrPanel.build();
-    
+
     console.log('[World] VR Panel initialized');
 
     // -- Initialize interaction system ( Desktop + VR) ------------------------------
@@ -164,8 +177,9 @@ export class World {
     this.ui = new UISystem(container, this.moleculeController, this.scene, {
       ambient: this.ambient,
       hemi: this.hemi,
-      keyLight: this.keyLight,
-    });
+      keyLight: this.keyLight},
+      trajectoryPlayer
+    );
     this.ui.init();
     console.log('[World] DOM UI system initialized');
 
@@ -180,6 +194,12 @@ export class World {
       this.ui.setDOMPanelVisible(false);
       this.controls.enabled = false;
 
+      // Attach panel to camera for VR (screen-space relative)
+      // this.camera.add(this.vrPanel.root);
+      // this.vrPanel.root.position.set(0.35, -0.1, -0.6); // Right of center, slightly down, in front
+      // this.vrPanel.root.rotation.set(0, -0.2, 0); // Slight angle inward
+
+
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
@@ -187,8 +207,14 @@ export class World {
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
+      console.log('[World] XR session ended');
       this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
+
+
+      // Detach panel from camera and hide
+      this.camera.remove(this.vrPanel.root);
+
       this.vrPanel.hide();
 
       // Restore molecule position for desktop mode
@@ -220,6 +246,7 @@ export class World {
     this.keyboard.register("arrowright", () => {
       this.moleculeController.rotate("y", ROT_SPEED);
     });
+    // this.keyboard.setTrajectoryPlayer(trajectoryPlayer);
 
     //orbit controls target to center
     this.controls.target.set(0, 0, 0);
@@ -240,12 +267,12 @@ export class World {
   // Squeeze (grip button) held → thumbstick rotates the molecule group.
   // This is non-locomotion so it doesn't interfere with roomscale walking.
   private initVRMoleculeControls(controller: THREE.XRTargetRaySpace): void {
-    controller.addEventListener("squeezestart", () => { 
-      this.squeezeHeld = true; 
+    controller.addEventListener("squeezestart", () => {
+      this.squeezeHeld = true;
       console.log('[World - VR] Squeeze started');
     });
-    controller.addEventListener("squeezeend", () => { 
-      this.squeezeHeld = false; 
+    controller.addEventListener("squeezeend", () => {
+      this.squeezeHeld = false;
       console.log('[World - VR] Squeeze ended');
     });
     // Thumbstick / joystick values are read per-frame via gamepad API in tickVRPanel
@@ -253,6 +280,16 @@ export class World {
 
   private tickVRPanel(controller: THREE.XRTargetRaySpace): void {
     if (!this.renderer.xr.isPresenting) return; // only run in XR mode
+
+    const xrCamera = this.renderer.xr.getCamera();
+
+    xrCamera.getWorldPosition(this.vrPanel.root.position);
+    xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
+
+    // offset in front of user
+    this.vrPanel.root.translateZ(-0.6);
+    this.vrPanel.root.translateX(0.60);
+    // this.vrPanel.root.translateY(0);
 
     // -- Thumbstick rotation while squeeze held ------------------------------------------------
     const session = this.renderer.xr.getSession();
