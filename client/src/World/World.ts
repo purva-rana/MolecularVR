@@ -104,9 +104,9 @@ export class World {
     const topologyBlob = await topologyResponse.blob();
     const topologyFile = new File([topologyBlob], "abeta_10ns.gro");
 
-    const trajectoryResponse = await fetch("abeta_10ns.xtc");
-    const trajectoryBlob = await trajectoryResponse.blob();
-    const trajectoryFile = new File([trajectoryBlob], "abeta_10ns.xtc");
+    // const trajectoryResponse = await fetch("abeta_10ns.xtc");
+    // const trajectoryBlob = await trajectoryResponse.blob();
+    // const trajectoryFile = new File([trajectoryBlob], "abeta_10ns.xtc");
 
     // Load trajectory
     await this.moleculeController.loadFromFile(topologyFile); // topology only
@@ -125,6 +125,7 @@ export class World {
     // -- VR panel (built before session starts so fonts preload )-----------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
     this.scene.add(this.vrPanel.root);
+    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer); // 👈 ADD THIS
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
     this.vrPanel.hide(); // start hidden, shown on XR session start
 
@@ -176,8 +177,9 @@ export class World {
     this.ui = new UISystem(container, this.moleculeController, this.scene, {
       ambient: this.ambient,
       hemi: this.hemi,
-      keyLight: this.keyLight,
-    });
+      keyLight: this.keyLight},
+      trajectoryPlayer
+    );
     this.ui.init();
     console.log('[World] DOM UI system initialized');
 
@@ -244,6 +246,7 @@ export class World {
     this.keyboard.register("arrowright", () => {
       this.moleculeController.rotate("y", ROT_SPEED);
     });
+    // this.keyboard.setTrajectoryPlayer(trajectoryPlayer);
 
     //orbit controls target to center
     this.controls.target.set(0, 0, 0);
