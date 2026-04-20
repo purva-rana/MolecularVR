@@ -31,7 +31,7 @@ import { KeyboardSystem } from "./KeyboardSystem";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-const VR_PANEL_POS = new THREE.Vector3(1.1, 1.35, -1.5);  // right of molecule, eye height
+const VR_PANEL_POS = new THREE.Vector3(0.5, 1.35, -1.5);  // right of molecule, eye height
 const VR_PANEL_ROT_Y = -0.3;   // slight inward angle toward viewer
 
 export class World {
@@ -183,7 +183,7 @@ export class World {
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
-      this.moleculeController.group.position.set(0, 1.2, -2.0);
+      this.moleculeController.group.position.set(0.5, 1.2, -2.0);
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
