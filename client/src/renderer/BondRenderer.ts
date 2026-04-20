@@ -18,10 +18,10 @@ export class BondRenderer {
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
-    const yAxis      = new THREE.Vector3(0, 1, 0);
-    const dir        = new THREE.Vector3();
-    const midpoint   = new THREE.Vector3();
-    const pos        = new THREE.Vector3();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const dir = new THREE.Vector3();
+    const midpoint = new THREE.Vector3();
+    const pos = new THREE.Vector3();
 
     let index = 0;
 
@@ -94,5 +94,68 @@ export class BondRenderer {
     }
 
     this.mesh.instanceColor!.needsUpdate = true;
+  }
+
+   updatePositions(positions: Float32Array, centroid: THREE.Vector3): void {
+    const dummy = new THREE.Object3D();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const dir = new THREE.Vector3();
+    const midpoint = new THREE.Vector3();
+    const pos = new THREE.Vector3();
+    const start = new THREE.Vector3();
+    const end = new THREE.Vector3();
+
+    let index = 0;
+
+    for (const bond of this.validBonds) {
+      const aIdx = bond.a;
+      const bIdx = bond.b;
+
+      start.set(
+        positions[aIdx * 3] - centroid.x,
+        positions[aIdx * 3 + 1] - centroid.y,
+        positions[aIdx * 3 + 2] - centroid.z
+      );
+
+      end.set(
+        positions[bIdx * 3] - centroid.x,
+        positions[bIdx * 3 + 1] - centroid.y,
+        positions[bIdx * 3 + 2] - centroid.z
+      );
+
+      dir.subVectors(end, start);
+      const length = dir.length();
+      if (length < 0.001) {
+        index += 2;
+        continue;
+      }
+
+      midpoint.addVectors(start, end).multiplyScalar(0.5);
+
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(
+        yAxis,
+        dir.clone().normalize()
+      );
+
+      const halfLength = length / 2;
+
+      // HALF 1 (A → midpoint)
+      pos.addVectors(start, midpoint).multiplyScalar(0.5);
+      dummy.position.copy(pos);
+      dummy.scale.set(1, halfLength, 1);
+      dummy.quaternion.copy(quaternion);
+      dummy.updateMatrix();
+      this.mesh.setMatrixAt(index++, dummy.matrix);
+
+      // HALF 2 (midpoint → B)
+      pos.addVectors(midpoint, end).multiplyScalar(0.5);
+      dummy.position.copy(pos);
+      dummy.scale.set(1, halfLength, 1);
+      dummy.quaternion.copy(quaternion);
+      dummy.updateMatrix();
+      this.mesh.setMatrixAt(index++, dummy.matrix);
+    }
+
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }

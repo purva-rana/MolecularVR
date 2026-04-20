@@ -7,6 +7,7 @@ import { Pane } from "tweakpane";
 import type { FolderApi } from "tweakpane";
 import type { MoleculeController } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
+import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
 
 export class UISystem {
   private pane!: FolderApi;
@@ -21,6 +22,7 @@ export class UISystem {
     hemi: THREE.HemisphereLight;
     keyLight: THREE.DirectionalLight;
   };
+  private trajectoryPlayer: TrajectoryPlayer | null;
 
   constructor(
     container: HTMLElement,
@@ -31,11 +33,13 @@ export class UISystem {
       hemi: THREE.HemisphereLight;
       keyLight: THREE.DirectionalLight;
     },
+    trajectoryPlayer?: TrajectoryPlayer
   ) {
     this.container = container;
     this.moleculeController = moleculeController;
     this.scene = scene;
     this.lights = lights;
+    this.trajectoryPlayer = trajectoryPlayer ?? null;
   }
 
   init(): void {
@@ -116,7 +120,36 @@ export class UISystem {
     traj.addButton({ title: "⏮  Start" });
     traj.addButton({ title: "▶  Play" });
     traj.addButton({ title: "⏭  End" });
-    // Not yet wired — TrajectoryPlayer is a future phase.
+
+    if (this.trajectoryPlayer) {
+      const trajFolder = this.pane.addFolder({ title: "Trajectory" });
+
+      const params = {
+        play: () => this.trajectoryPlayer?.play(),
+        pause: () => this.trajectoryPlayer?.pause(),
+        stop: () => this.trajectoryPlayer?.stop(),
+        speed: 1.0,
+        frame: 0,
+      };
+
+      trajFolder.addButton({ title: "Play" }).on("click", params.play);
+      trajFolder.addButton({ title: "Pause" }).on("click", params.pause);
+      trajFolder.addButton({ title: "Stop" }).on("click", params.stop);
+
+      trajFolder.addBinding(params, "speed", { min: 0.1, max: 5, step: 0.1 })
+        .on("change", (ev: { value: number; }) => {
+          this.trajectoryPlayer?.setSpeed(ev.value);
+        });
+
+      trajFolder.addBinding(params, "frame", {
+        min: 0,
+        max: this.trajectoryPlayer.getFrameCount() - 1,
+        step: 1,
+      }).on("change", (ev: { value: number; }) => {
+        this.trajectoryPlayer?.setFrame(ev.value);
+      });
+    }
+
   }
 
   updateInfoPanel(index: number | null, atoms: Atom[]): void {
@@ -133,7 +166,7 @@ export class UISystem {
 
     const rows: Array<{ label: string; value: string }> = [];
 
-    if (atom.atomName)  rows.push({ label: "Atom", value: atom.atomName });
+    if (atom.atomName) rows.push({ label: "Atom", value: atom.atomName });
     if (atom.residueName) {
       rows.push({
         label: "Residue",
