@@ -30,7 +30,7 @@ import { KeyboardSystem } from "./KeyboardSystem";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -1.5);  // right of molecule, eye height
+const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -4.5);  // right of molecule, eye height
 const VR_PANEL_ROT_Y = -0.3;   // slight inward angle toward viewer
 
 export class World {
@@ -197,7 +197,7 @@ export class World {
       console.log('[World] XR session started');
 
       // Hide DOM controls - invisible inside a headset.
-      this.ui.setDOMPanelVisible(false);
+      this.ui.setDOMPanelVisible(true);
       this.controls.enabled = false;
 
       // Attach panel to camera for VR (screen-space relative)
@@ -209,7 +209,7 @@ export class World {
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
-      this.moleculeController.group.position.set(10, 1.2, -7.0);
+      this.moleculeController.group.position.set(20, 1.2, -10.0);
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
@@ -309,7 +309,7 @@ export class World {
     xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
 
     // offset in front of user
-    this.vrPanel.root.translateZ(-0.6);
+    this.vrPanel.root.translateZ(-1.6);
     this.vrPanel.root.translateX(0.40);
     // this.vrPanel.root.translateY(0);
 
