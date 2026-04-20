@@ -100,14 +100,25 @@ export class World {
     this.moleculeController = new MoleculeController(this.scene);
 
     // Fetch molecule file
-    const response = await fetch("abeta_10ns.gro");
-    const blob = await response.blob();
-    const file = new File([blob], "abeta_10ns.gro");
+    const topologyResponse = await fetch("abeta_10ns.gro");
+    const topologyBlob = await topologyResponse.blob();
+    const topologyFile = new File([topologyBlob], "abeta_10ns.gro");
+ 
+    const trajectoryResponse = await fetch("abeta_10ns.xtc");
+    const trajectoryBlob = await trajectoryResponse.blob();
+    const trajectoryFile = new File([trajectoryBlob], "abeta_10ns.xtc");
 
-    // Load molecule
-    await this.moleculeController.loadFromFile(file);
-    console.log('[World] MoleculeController created');
+    // Load trajectory
+    await this.moleculeController.loadTrajectory(topologyFile, trajectoryFile);
+    console.log('[World] MoleculeController created with trajectory');
 
+    // Add trajectory player to animation loop
+    const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();
+    if (trajectoryPlayer) {
+      this.loop.updatables.push({
+        tick: () => trajectoryPlayer.tick(),
+      });
+    }
 
     // -- VR panel (built before session starts so fonts preload )-----------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);

@@ -3,8 +3,9 @@ import { MolstarParser } from "../molstar/molstarParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
+import { TrajectoryPlayer } from "./TrajectoryPlayer";
 import type { Atom, Bond } from "../molstar/molstarUtils";
-import {atomsToFloat32} from "../molstar/molstarUtils";
+import { atomsToFloat32 } from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
 
 export class MoleculeController {
@@ -16,11 +17,13 @@ export class MoleculeController {
 
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
+  private trajectoryPlayer!: TrajectoryPlayer;
 
   private selectedAtom: number | null = null;
   private scheme: Record<string, number> = CPK_COLORS;
 
   public group = new THREE.Group();
+  public centroid = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -48,10 +51,44 @@ export class MoleculeController {
     this.setColorScheme("cpk");
   }
 
+  async loadTrajectory(topologyFile: File, trajectoryFile: File) {
+    const result = await this.parser.parseTrajectory(topologyFile, trajectoryFile);
+
+    this.atoms = result.atoms;
+    this.bonds = result.bonds;
+
+    const positions = atomsToFloat32(this.atoms);
+    const elements = this.atoms.map((a) => a.element);
+
+    this.atomRenderer = new AtomRenderer(positions, elements);
+    this.bondRenderer = new BondRenderer(this.atoms, this.bonds);
+
+    this.group.clear();
+    this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
+
+    this.centerMolecule(positions);
+
+    // Initialize trajectory player
+    this.trajectoryPlayer = new TrajectoryPlayer(
+      this.atomRenderer,
+      this.bondRenderer,
+      this.centroid
+    );
+    if (frames.length > 0) {
+      this.trajectoryPlayer.loadFrames(result.frames);
+    }
+    // this.trajectoryPlayer.loadFrames(result.frames);
+
+    this.setRepresentation("spacefill");
+    this.setColorScheme("cpk");
+
+    console.log(`[MoleculeController] Trajectory loaded with ${result.frames.length} frames`);
+  }
+
   private centerMolecule(positions: Float32Array) {
-    const center = computeCentroid(positions);
-    this.atomRenderer.mesh.position.sub(center);
-    this.bondRenderer.mesh.position.sub(center);
+    this.centroid = computeCentroid(positions);
+    this.atomRenderer.mesh.position.sub(this.centroid);
+    this.bondRenderer.mesh.position.sub(this.centroid);
   }
 
   getAtoms() { return this.atoms; }
@@ -59,6 +96,8 @@ export class MoleculeController {
   getAtomRenderer() { return this.atomRenderer; }
 
   getBondRenderer() { return this.bondRenderer; }
+
+  getTrajectoryPlayer() { return this.trajectoryPlayer; }
 
   rotate(axis: "x" | "y" | "z", angle: number) {
     if (!this.group) return;
@@ -120,8 +159,8 @@ export class MoleculeController {
 
   handleAtomSelection = (index: number | null) => {
     if (index === null) {
-    //   // if clicked on empty space, clear selection
-    //   // this.clearSelection();
+      //   // if clicked on empty space, clear selection
+      //   // this.clearSelection();
       return;
     }
     if (this.selectedAtom === index) {

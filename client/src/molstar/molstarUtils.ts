@@ -61,6 +61,10 @@ export function getCoordinateFormat(ext?: string) {
   }
 }
 
+export function isTrajectoryFormat(ext?: string): boolean {
+  return ext === "xtc" || ext === "dcd" || ext === "trr" || ext === "nc" || ext === "nctraj";
+}
+
 export function isBinaryFormat(ext?: string) {
   switch (ext) {
     case "dcd":
