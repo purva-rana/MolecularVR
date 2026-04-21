@@ -30,7 +30,7 @@ import { KeyboardSystem } from "./KeyboardSystem";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-const VR_PANEL_POS = new THREE.Vector3(1.1, 1.35, -1.5);  // right of molecule, eye height
+const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -4.5);  // right of molecule, eye height
 const VR_PANEL_ROT_Y = -0.3;   // slight inward angle toward viewer
 
 export class World {
@@ -55,6 +55,7 @@ export class World {
 
   // VR controller state for squeeze-to-rotate
   private squeezeHeld = false;
+  private previousControllerDistance: number | null = null;
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -110,7 +111,7 @@ export class World {
 
     // Load trajectory
     await this.moleculeController.loadFromFile(topologyFile); // topology only
-    await this.moleculeController.loadTrajectoryFromJSON("trajectory.json"); 
+    await this.moleculeController.loadTrajectoryFromJSON("trajectory.json");
     console.log('[World] MoleculeController created with trajectory');
 
     // Add trajectory player to animation loop
@@ -125,7 +126,7 @@ export class World {
     // -- VR panel (built before session starts so fonts preload )-----------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
     this.scene.add(this.vrPanel.root);
-    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer); // 👈 ADD THIS
+    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer); 
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
     this.vrPanel.hide(); // start hidden, shown on XR session start
 
@@ -160,24 +161,29 @@ export class World {
     this.interaction.initXRController(xrController0);
     // VR controller 0 — squeeze for molecule rotation, thumbstick for rotate
     this.initVRMoleculeControls(xrController0);
+    this.addControllerRay(xrController0);
 
     // VR controller 1 — optional second controller (mirror controls)
     const xrController1 = this.renderer.xr.getController(1);
     this.scene.add(xrController1);
     this.interaction.initXRController(xrController1);
+    this.addControllerRay(xrController1);
+    this.initVRMoleculeControls(xrController1);
+
 
     console.log('[World] XR controllers initialized');
 
     // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
     this.loop.updatables.push({
-      tick: () => this.tickVRPanel(xrController0),
+      tick: () => this.tickVRPanel([xrController0, xrController1]),
     });
 
     // -- ui manager (DOM) ------------------------------------------------------
     this.ui = new UISystem(container, this.moleculeController, this.scene, {
       ambient: this.ambient,
       hemi: this.hemi,
-      keyLight: this.keyLight},
+      keyLight: this.keyLight
+    },
       trajectoryPlayer
     );
     this.ui.init();
@@ -191,7 +197,7 @@ export class World {
       console.log('[World] XR session started');
 
       // Hide DOM controls - invisible inside a headset.
-      this.ui.setDOMPanelVisible(false);
+      this.ui.setDOMPanelVisible(true);
       this.controls.enabled = false;
 
       // Attach panel to camera for VR (screen-space relative)
@@ -203,7 +209,7 @@ export class World {
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
-      this.moleculeController.group.position.set(0, 1.2, -2.0);
+      this.moleculeController.group.position.set(20, 1.2, -10.0);
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
@@ -278,7 +284,23 @@ export class World {
     // Thumbstick / joystick values are read per-frame via gamepad API in tickVRPanel
   }
 
-  private tickVRPanel(controller: THREE.XRTargetRaySpace): void {
+  private addControllerRay(controller: THREE.XRTargetRaySpace): void {
+    const rayGeometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, -1.5),
+    ]);
+    const rayMaterial = new THREE.LineBasicMaterial({
+      color: 0x00ffff,
+      linewidth: 2,
+      opacity: 0.7,
+      transparent: true,
+    });
+    const rayLine = new THREE.Line(rayGeometry, rayMaterial);
+    rayLine.name = "ray";
+    controller.add(rayLine);
+  }
+
+  private tickVRPanel(controllers: THREE.XRTargetRaySpace[]): void {
     if (!this.renderer.xr.isPresenting) return; // only run in XR mode
 
     const xrCamera = this.renderer.xr.getCamera();
@@ -287,37 +309,61 @@ export class World {
     xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
 
     // offset in front of user
-    this.vrPanel.root.translateZ(-0.6);
-    this.vrPanel.root.translateX(0.60);
+    this.vrPanel.root.translateZ(-1.6);
+    this.vrPanel.root.translateX(0.40);
     // this.vrPanel.root.translateY(0);
+
+    // -- Pinch-to-zoom with both controllers ------------------------------------------------
+    if (controllers.length === 2) {
+      const pos0 = new THREE.Vector3();
+      const pos1 = new THREE.Vector3();
+      controllers[0].getWorldPosition(pos0);
+      controllers[1].getWorldPosition(pos1);
+
+      const currentDistance = pos0.distanceTo(pos1);
+
+      if (this.squeezeHeld && this.previousControllerDistance !== null) {
+        const distanceDelta = currentDistance - this.previousControllerDistance;
+        const zoomFactor = 1 + (distanceDelta * 2.0); // Sensitivity multiplier
+
+        this.moleculeController.group.scale.multiplyScalar(zoomFactor);
+
+        // Clamp scale to reasonable bounds
+        const scale = this.moleculeController.group.scale.x;
+        if (scale < 0.1) this.moleculeController.group.scale.setScalar(0.1);
+        if (scale > 10) this.moleculeController.group.scale.setScalar(10);
+      }
+
+      this.previousControllerDistance = currentDistance;
+    }
 
     // -- Thumbstick rotation while squeeze held ------------------------------------------------
     const session = this.renderer.xr.getSession();
-    if (session) {
+    if (session && this.squeezeHeld) {
       for (const source of session.inputSources) {
         if (!source.gamepad) continue;
         const axes = source.gamepad.axes;
         // axes[2] = thumbstick X, axes[3] = thumbstick Y (standard mapping), axes[0] and axes[1] are typically for trackpad input
-        const tx = axes[2] ?? 0;
-        const ty = axes[3] ?? 0;
+        const thumbstickx = axes[2] ?? 0;
+        const thumbsticky = axes[3] ?? 0;
 
-        if (this.squeezeHeld && (Math.abs(tx) > 0.1 || Math.abs(ty) > 0.1)) {
-          this.moleculeController.rotate("y", tx * 0.04);
-          this.moleculeController.rotate("x", ty * 0.04);
+        if ((Math.abs(thumbstickx) > 0.1 || Math.abs(thumbsticky) > 0.1)) {
+          this.moleculeController.rotate("y", thumbstickx * 0.04);
+          this.moleculeController.rotate("x", thumbsticky * 0.04);
         }
       }
     }
 
     // -- VR panel raycasting ---------------------------------------------------------------
-    if (!this.vrPanel || !this.renderer.xr.isPresenting) return;
+    if (!this.vrPanel) return;
 
     const raycaster = new THREE.Raycaster();
-    const origin = new THREE.Vector3();
-    const direction = new THREE.Vector3();
+    // const origin = new THREE.Vector3();
+    // const direction = new THREE.Vector3();
 
-    controller.getWorldPosition(origin);
-    controller.getWorldDirection(direction);
-    raycaster.set(origin, direction);
+    // controller.getWorldPosition(origin);
+    // controller.getWorldDirection(direction);
+    // raycaster.set(origin, direction);
 
     // Collect all mesh children of interactable blocks in the VR panel for raycasting
     // const interactableMeshes: THREE.Mesh[] = [];
@@ -328,23 +374,37 @@ export class World {
       });
     }
 
-    const intersects = raycaster.intersectObjects(meshTargets, false);
+    // const intersects = raycaster.intersectObjects(meshTargets, false);
 
     // Reset all to idle
     for (const item of this.vrPanel.interactables) {
       (item.block as any).setState?.("idle");
     }
 
-    if (intersects.length > 0) {
-      // Find which interactable owns the hit mesh
-      const hitObj = intersects[0].object;
-      for (const item of this.vrPanel.interactables) {
-        let found = false;
-        item.block.traverse((obj) => { if (obj === hitObj) found = true; });
-        if (found) {
-          (item.block as any).setState?.("hovered");
-          break;
+    // Check intersections for each controller
+    for (const controller of controllers) {
+      const origin = new THREE.Vector3();
+      const direction = new THREE.Vector3();
+
+      controller.getWorldPosition(origin);
+      controller.getWorldDirection(direction);
+      raycaster.set(origin, direction);
+
+      const intersects = raycaster.intersectObjects(meshTargets, false);
+
+
+      if (intersects.length > 0) {
+        // Find which interactable owns the hit mesh
+        const hitObj = intersects[0].object;
+        for (const item of this.vrPanel.interactables) {
+          let found = false;
+          item.block.traverse((obj) => { if (obj === hitObj) found = true; });
+          if (found) {
+            (item.block as any).setState?.("hovered");
+            break;
+          }
         }
+        break;
       }
     }
   }
