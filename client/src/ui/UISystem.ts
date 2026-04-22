@@ -115,11 +115,11 @@ export class UISystem {
         this.moleculeController.setVisibility("bonds", ev.value);
       });
 
-    // -- Trajectory placeholder (not yet implemented) --------------------------------------------------
-    const traj = this.pane.addFolder({ title: "Trajectory", expanded: false });
-    traj.addButton({ title: "⏮  Start" });
-    traj.addButton({ title: "▶  Play" });
-    traj.addButton({ title: "⏭  End" });
+    // // -- Trajectory placeholder --------------------------------------------------
+    // const traj = this.pane.addFolder({ title: "Trajectory", expanded: false });
+    // traj.addButton({ title: "⏮  Start" });
+    // traj.addButton({ title: "▶  Play" });
+    // traj.addButton({ title: "⏭  End" });
 
     if (this.trajectoryPlayer) {
       const trajFolder = this.pane.addFolder({ title: "Trajectory" });
@@ -132,9 +132,9 @@ export class UISystem {
         frame: 0,
       };
 
-      trajFolder.addButton({ title: "Play" }).on("click", params.play);
-      trajFolder.addButton({ title: "Pause" }).on("click", params.pause);
-      trajFolder.addButton({ title: "Stop" }).on("click", params.stop);
+      trajFolder.addButton({ title: "Start" }).on("click", params.play);
+      trajFolder.addButton({ title: "Pause/Resume" }).on("click", params.pause);
+      trajFolder.addButton({ title: "End" }).on("click", params.stop);
 
       trajFolder.addBinding(params, "speed", { min: 0.1, max: 5, step: 0.1 })
         .on("change", (ev: { value: number; }) => {
