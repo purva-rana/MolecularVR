@@ -343,78 +343,99 @@ export class World {
       .set(0, 0, -1)
       .applyMatrix4(this.tempMatrix);
 
-    // Get interactable objects
-    const interactableObjects: THREE.Object3D[] = [];
+    // -- 1. Check UI buttons FIRST (highest priority) --------------------------------
+    if (this.vrPanel?.root.visible) {
+      const uiMeshTargets: THREE.Object3D[] = [];
+      for (const interactable of this.vrPanel.interactables) {
+        interactable.block.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) uiMeshTargets.push(obj);
+        });
+      }
 
-    // Add molecule group
-    if (this.moleculeController?.group) {
-      interactableObjects.push(this.moleculeController.group);
+      const uiIntersects = this.controllerRaycaster.intersectObjects(
+        uiMeshTargets,
+        false,
+      );
+
+      if (uiIntersects.length > 0) {
+        const hitMesh = uiIntersects[0].object;
+        for (const interactable of this.vrPanel.interactables) {
+          let isHit = false;
+          interactable.block.traverse((obj) => {
+            if (obj === hitMesh) isHit = true;
+          });
+          if (isHit) {
+            interactable.onSelect(); // fires btn.userData.click()
+            console.log("[World - VR] UI button selected");
+            return; // consume event — don't grab molecule or panel
+          }
+        }
+      }
     }
 
-    // Add VR panel meshes
+    // -- 2. Build grab targets (molecule + panel background) -------------------------
+    const grabTargets: THREE.Object3D[] = [];
+
+    if (this.moleculeController?.group) {
+      grabTargets.push(this.moleculeController.group);
+    }
     if (this.vrPanel?.root.visible) {
       this.vrPanel.root.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          interactableObjects.push(obj);
-        }
+        if ((obj as THREE.Mesh).isMesh) grabTargets.push(obj);
       });
     }
 
     const intersections = this.controllerRaycaster.intersectObjects(
-      interactableObjects,
+      grabTargets,
       true,
     );
 
-    if (intersections.length > 0) {
-      const hitObject = intersections[0].object;
+    if (intersections.length === 0) return;
 
-      // Check if hit molecule
-      if (
-        this.moleculeController?.group &&
-        (hitObject === this.moleculeController.group ||
-          this.moleculeController.group.children.includes(hitObject) ||
-          hitObject.parent === this.moleculeController.group)
-      ) {
-        this.moleculeGrabbedBySelect = true;
+    const hitObject = intersections[0].object;
+
+    // -- 3. Grab molecule -----------------------------------------------------------
+    const moleculeGroup = this.moleculeController?.group;
+    const hitMolecule =
+      moleculeGroup &&
+      (hitObject === moleculeGroup ||
+        moleculeGroup.children.includes(hitObject) ||
+        hitObject.parent === moleculeGroup);
+
+    if (hitMolecule) {
+      this.moleculeGrabbedBySelect = true;
+      this.grabbingController = controller;
+      this.initialControllerPosition.setFromMatrixPosition(
+        controller.matrixWorld,
+      );
+      this.initialControllerQuaternion.setFromRotationMatrix(
+        controller.matrixWorld,
+      );
+      this.initialMoleculePosition.copy(moleculeGroup.position);
+      this.initialMoleculeRotation.copy(moleculeGroup.rotation);
+      console.log("[World - VR] Molecule grabbed by SELECT");
+      return;
+    }
+
+    // -- 4. Grab panel -------------------------------------------------------------
+    if (this.vrPanel?.root.visible) {
+      let hitPanel = false;
+      this.vrPanel.root.traverse((obj) => {
+        if (obj === hitObject) hitPanel = true;
+      });
+
+      if (hitPanel) {
+        this.panelGrabbedBySelect = true;
         this.grabbingController = controller;
-
         this.initialControllerPosition.setFromMatrixPosition(
           controller.matrixWorld,
         );
         this.initialControllerQuaternion.setFromRotationMatrix(
           controller.matrixWorld,
         );
-        this.initialMoleculePosition.copy(
-          this.moleculeController.group.position,
-        );
-        this.initialMoleculeRotation.copy(
-          this.moleculeController.group.rotation,
-        );
-
-        console.log("[World - VR] Molecule grabbed by SELECT");
-      }
-      // Check if hit VR panel
-      else if (this.vrPanel?.root.visible) {
-        let hitPanel = false;
-        this.vrPanel.root.traverse((obj) => {
-          if (obj === hitObject) hitPanel = true;
-        });
-
-        if (hitPanel) {
-          this.panelGrabbedBySelect = true;
-          this.grabbingController = controller;
-
-          this.initialControllerPosition.setFromMatrixPosition(
-            controller.matrixWorld,
-          );
-          this.initialControllerQuaternion.setFromRotationMatrix(
-            controller.matrixWorld,
-          );
-          this.initialPanelPosition.copy(this.vrPanel.root.position);
-          this.initialPanelRotation.copy(this.vrPanel.root.rotation);
-
-          console.log("[World - VR] Panel grabbed by SELECT");
-        }
+        this.initialPanelPosition.copy(this.vrPanel.root.position);
+        this.initialPanelRotation.copy(this.vrPanel.root.rotation);
+        console.log("[World - VR] Panel grabbed by SELECT");
       }
     }
   }
@@ -549,12 +570,13 @@ export class World {
 
     const xrCamera = this.renderer.xr.getCamera();
 
-    xrCamera.getWorldPosition(this.vrPanel.root.position);
-    xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
-
-    // offset in front of user
-    this.vrPanel.root.translateZ(-0.8);
-    this.vrPanel.root.translateX(0.4);
+    // Replace lines 548-553 with:
+    if (!this.panelGrabbedBySelect) {
+      xrCamera.getWorldPosition(this.vrPanel.root.position);
+      xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
+      this.vrPanel.root.translateZ(-0.8);
+      this.vrPanel.root.translateX(0.4);
+    }
 
     // -- Handle molecule manipulation with SELECT (move + rotate) -------------------------
     if (
@@ -700,8 +722,8 @@ export class World {
     }
 
     // Reset all to idle
-    for (const item of this.vrPanel.interactables) {
-      (item.block as any).setState?.("idle");
+    for (const interactable of this.vrPanel.interactables) {
+      interactable.block.userData.unhover?.();
     }
 
     // Check intersections for each controller
@@ -717,14 +739,14 @@ export class World {
 
       if (intersects.length > 0) {
         // Find which interactable owns the hit mesh
-        const hitObj = intersects[0].object;
-        for (const item of this.vrPanel.interactables) {
-          let found = false;
-          item.block.traverse((obj) => {
-            if (obj === hitObj) found = true;
+        const hitMesh = intersects[0].object;
+        for (const interactable of this.vrPanel.interactables) {
+          let isHit = false;
+          interactable.block.traverse((obj) => {
+            if (obj === hitMesh) isHit = true;
           });
-          if (found) {
-            (item.block as any).setState?.("hovered");
+          if (isHit) {
+            interactable.block.userData.hover?.();
             break;
           }
         }
