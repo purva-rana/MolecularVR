@@ -196,40 +196,48 @@ export class MolecularUIPanel {
       this.addSectionLabel("TRAJECTORY");
       this.addButtonRow([
         { label: "Start", onSelect: () => this.trajectoryPlayer?.play() },
-        { label: "Pause", onSelect: () => this.trajectoryPlayer?.pause() },
+        { label: "Pause/Play", onSelect: () => this.trajectoryPlayer?.pause() },
         { label: "End", onSelect: () => this.trajectoryPlayer?.stop() },
       ]);
 
       const frameCount = this.trajectoryPlayer.getFrameCount();
 
-      this.addSegmentedRow(
-        "Frame",
-        [
-          {
-            label: "Reset",
-            onSelect: () => this.trajectoryPlayer?.setFrame(0),
-          },
-          {
-            label: "Prev",
-            onSelect: () => {
-              const f = this.trajectoryPlayer!.getCurrentFrame();
-              this.trajectoryPlayer!.setFrame(Math.max(0, f - 1));
-            },
-          },
-          {
-            label: "Next",
-            onSelect: () => {
-              const f = this.trajectoryPlayer!.getCurrentFrame();
-              this.trajectoryPlayer!.setFrame(Math.min(frameCount - 1, f + 1));
-            },
-          },
-          {
-            label: "End",
-            onSelect: () => this.trajectoryPlayer?.setFrame(frameCount - 1),
-          },
-        ],
-        0,
+      this.addSliderRow("Frame", 0, frameCount - 1, 0, (v) =>
+        this.trajectoryPlayer?.setFrame(Math.floor(v)),
       );
+
+      this.addSliderRow("Speed", 0.1, 5, 1, (v) =>
+        this.trajectoryPlayer?.setSpeed(v),
+      );
+
+      // this.addSegmentedRow(
+      //   "Frame",
+      //   [
+      //     {
+      //       label: "Reset",
+      //       onSelect: () => this.trajectoryPlayer?.setFrame(0),
+      //     },
+      //     {
+      //       label: "Prev",
+      //       onSelect: () => {
+      //         const f = this.trajectoryPlayer!.getCurrentFrame();
+      //         this.trajectoryPlayer!.setFrame(Math.max(0, f - 1));
+      //       },
+      //     },
+      //     {
+      //       label: "Next",
+      //       onSelect: () => {
+      //         const f = this.trajectoryPlayer!.getCurrentFrame();
+      //         this.trajectoryPlayer!.setFrame(Math.min(frameCount - 1, f + 1));
+      //       },
+      //     },
+      //     {
+      //       label: "End",
+      //       onSelect: () => this.trajectoryPlayer?.setFrame(frameCount - 1),
+      //     },
+      //   ],
+      //   0,
+      // );
     }
 
     this.addDivider();
@@ -296,7 +304,7 @@ export class MolecularUIPanel {
   }
 
   /* ─────────────────────────────────────────────────────────────── */
-  /* SEGMENTED ROW (CORRECT IMPLEMENTATION) */
+  /* SEGMENTED ROW */
   /* ─────────────────────────────────────────────────────────────── */
 
   private addSegmentedRow(
@@ -475,6 +483,94 @@ export class MolecularUIPanel {
       });
 
       row.add(btn);
+    });
+
+    this.root.add(row);
+  }
+
+  private addSliderRow(
+    label: string,
+    min: number,
+    max: number,
+    initial: number,
+    onChange: (v: number) => void,
+  ) {
+    let value = initial;
+
+    const row = makeBlock({
+      width: INNER_W,
+      height: ROW_H,
+      contentDirection: "row",
+      alignItems: "center",
+      backgroundOpacity: 0,
+    });
+
+    // Label
+    const labelText = makeText(label, {
+      fontSize: 0.007,
+      fontColor: this.currentColors.textDim,
+    });
+
+    row.add(labelText);
+
+    // Track
+    const track = makeBlock({
+      width: 0.12,
+      height: 0.004,
+      backgroundColor: this.currentColors.sectionBg,
+      backgroundOpacity: 1,
+    });
+
+    // Handle
+    const handle = makeBlock({
+      width: 0.01,
+      height: 0.02,
+      backgroundColor: this.currentColors.accent,
+    });
+
+    track.add(handle);
+    row.add(track);
+
+    // Value text
+    const valueText = makeText(String(value), {
+      fontSize: 0.006,
+      fontColor: this.currentColors.textMain,
+    });
+
+    row.add(valueText);
+
+    const updateUI = () => {
+      const t = (value - min) / (max - min);
+      handle.position.x = (t - 0.5) * 0.12;
+      updateText(valueText, { content: value.toFixed(2) });
+      // valueText.set({ content: value.toFixed(2) });
+    };
+
+    updateUI();
+
+    // Interaction
+    handle.userData = {
+      dragging: false,
+
+      click: () => {
+        handle.userData.dragging = true;
+      },
+
+      release: () => {
+        handle.userData.dragging = false;
+      },
+
+      drag: (x: number) => {
+        const t = THREE.MathUtils.clamp(x / 0.12 + 0.5, 0, 1);
+        value = min + t * (max - min);
+        updateUI();
+        onChange(value);
+      },
+    };
+
+    this.interactables.push({
+      block: handle,
+      onSelect: () => handle.userData.click(),
     });
 
     this.root.add(row);
