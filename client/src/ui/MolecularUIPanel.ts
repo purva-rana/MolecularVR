@@ -1,81 +1,73 @@
 import * as THREE from "three";
 import ThreeMeshUI from "three-mesh-ui";
-import type { MoleculeController } from "../World/MoleculeController";
+import { MoleculeController } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
+import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
 
-const FONT_JSON = "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.json";
-const FONT_PNG  = "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.png";
+const FONT_JSON =
+  "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.json";
+const FONT_PNG =
+  "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.png";
 
-// Colors matching the mockup design tokens
+/* ─────────────────────────────────────────────────────────────── */
+/* Design Tokens (EXACT from uiTest.html) */
+/* ─────────────────────────────────────────────────────────────── */
+
 const Colors = {
-  panelBg: new THREE.Color(0x0d0d0d),
+  panelBg: new THREE.Color(0x000d0d),
   sectionBg: new THREE.Color(0x181818),
-  accent: new THREE.Color(0x1d9e75), // teal
+  accent: new THREE.Color(0x1d9e75),
   accentLight: new THREE.Color(0x4ecba0),
   textMain: new THREE.Color(0xcccccc),
   textDim: new THREE.Color(0x666660),
   textAccent: new THREE.Color(0x4ecba0),
   border: new THREE.Color(0x2a2a2a),
   hover: new THREE.Color(0x252525),
-  btnActive: new THREE.Color(0x1d9e75),
 };
 
-const PANEL_W = 0.38; // metres in VR world
-const PANEL_H = 0.52;
-const PAD = 0.012;
-const ROW_H = 0.044;
-const BTN_H = 0.038;
+const LIGHT_Colors = {
+  panelBg: new THREE.Color(0xffffff),
+  sectionBg: new THREE.Color(0xdcdcdc),
+  accent: new THREE.Color(0x1d9e75),
+  accentLight: new THREE.Color(0x4ecba0),
+  textMain: new THREE.Color(0x111111),
+  textDim: new THREE.Color(0x888880),
+  textAccent: new THREE.Color(0x1d9e75),
+  border: new THREE.Color(0xbbbbbb),
+  hover: new THREE.Color(0xcccccc),
+};
 
-// -- Helper functions -----------------------------------------------------------------------------
-/**
- * three-mesh-ui v7: setState() takes a plain STRING, not an object.
- * setupState() takes the config object.
- * The TS types ship incomplete - we cast to `any` once here and wrap it
- * so call-sites stay typed.
- */
-function setupState(
-  block: ThreeMeshUI.Block | ThreeMeshUI.Text,
-  config: {
-    state: string;
-    attributes?: Record<string, unknown>;
-    onSet?: () => void;
-  },
-): void {
-  (block as any).setupState(config);
+/* Layout (EXACT) */
+const PANEL_W = 0.25;
+const PANEL_H = 0.38;
+const PAD = 0.007;
+const ROW_H = 0.026;
+const BTN_H = 0.022;
+const INNER_W = PANEL_W - PAD * 2;
+
+/* ─────────────────────────────────────────────────────────────── */
+
+function makeBlock(opts: any) {
+  return new ThreeMeshUI.Block(opts);
 }
 
-function setState(
-  block: ThreeMeshUI.Block | ThreeMeshUI.Text,
-  state: string,
-): void {
-  (block as any).setState(state);
+function makeText(content: string, opts: any = {}) {
+  return new ThreeMeshUI.Text({ content, ...opts });
 }
 
-function makeBlock(options: Record<string, unknown>): ThreeMeshUI.Block {
-  return new ThreeMeshUI.Block(options as any);
+function updateText(text: ThreeMeshUI.Text, props: any) {
+  if (props.content !== undefined) (text as any).content = props.content;
+  if (props.fontColor !== undefined) (text as any).fontColor = props.fontColor;
 }
 
-function makeText(
-  content: string,
-  options?: Record<string, unknown>,
-): ThreeMeshUI.Text {
-  return new ThreeMeshUI.Text({ content, ...options } as any);
-}
-
-function updateTextProperties(text: ThreeMeshUI.Text, props: { content?: string; fontColor?: THREE.Color }): void {
-  if (props.content !== undefined)
-    (text as any).content = props.content;
-  if (props.fontColor !== undefined)
-    (text as any).fontColor = props.fontColor;
-}
-function updateBlockProperties(block: ThreeMeshUI.Block, props: { backgroundColor?: THREE.Color; backgroundOpacity?: number }): void {
+function updateBlock(block: ThreeMeshUI.Block, props: any) {
   if (props.backgroundColor !== undefined)
     (block as any).backgroundColor = props.backgroundColor;
   if (props.backgroundOpacity !== undefined)
     (block as any).backgroundOpacity = props.backgroundOpacity;
 }
 
-// -- Main UI class --------------------------------------------------------------------------------
+/* ─────────────────────────────────────────────────────────────── */
 
 export interface UIButton {
   block: ThreeMeshUI.Block;
@@ -84,433 +76,499 @@ export interface UIButton {
 
 export class MolecularUIPanel {
   public root: ThreeMeshUI.Block;
-
-  // All interactive blocks — collected so World.ts can pass them to the raycaster
   public interactables: UIButton[] = [];
 
-  private moleculeController: MoleculeController;
+  private controller: MoleculeController;
   private scene: THREE.Scene;
+  private lights: {
+    ambient: THREE.AmbientLight;
+    hemi: THREE.HemisphereLight;
+    keyLight: THREE.DirectionalLight;
+  };
+  private trajectoryPlayer: TrajectoryPlayer | null;
 
   private infoText!: ThreeMeshUI.Text;
-   private fontsReady = false;
+  private currentColors = Colors;
+  // private fontsReady = false;
 
-  constructor(moleculeController: MoleculeController, scene: THREE.Scene) {
-    this.moleculeController = moleculeController;
+  constructor(
+    controller: MoleculeController,
+    scene: THREE.Scene,
+    lights: {
+      ambient: THREE.AmbientLight;
+      hemi: THREE.HemisphereLight;
+      keyLight: THREE.DirectionalLight;
+    },
+    trajectoryPlayer?: TrajectoryPlayer,
+  ) {
+    this.controller = controller;
     this.scene = scene;
+    this.lights = lights;
+    this.trajectoryPlayer = trajectoryPlayer ?? null;
 
     this.root = new ThreeMeshUI.Block({
       width: PANEL_W,
       height: PANEL_H,
       padding: PAD,
-      borderRadius: 0.016,
+      borderRadius: 0.01,
       backgroundColor: Colors.panelBg,
       backgroundOpacity: 0.92,
       fontFamily: FONT_JSON,
       fontTexture: FONT_PNG,
-      // fontFamily: 'https://unpkg.com/three-mesh-ui@7.1.4/examples/assets/Roboto-msdf.json',
-      // fontTexture: 'https://unpkg.com/three-mesh-ui@7.1.4/examples/assets/Roboto-msdf.png',
       contentDirection: "column",
       justifyContent: "start",
       alignItems: "center",
     });
   }
 
+  /* ─────────────────────────────────────────────────────────────── */
+  /* FONT READY */
+  /* ─────────────────────────────────────────────────────────────── */
+
   async waitForFonts(): Promise<void> {
-    // ThreeMeshUI.update() must run for the font loader to process responses.
-    // We poll until the FontLibrary reports all fonts loaded.
     return new Promise((resolve) => {
       const check = () => {
         ThreeMeshUI.update();
-        // FontLibrary.loaded is true once all registered font assets are ready
         if ((ThreeMeshUI as any).FontLibrary?.loaded !== false) {
-          // Extra safety: wait one more frame for GPU texture upload
           requestAnimationFrame(() => {
-            this.fontsReady = true;
+            // this.fontsReady = true;
             resolve();
           });
-        } else {
-          requestAnimationFrame(check);
-        }
+        } else requestAnimationFrame(check);
       };
       requestAnimationFrame(check);
     });
   }
 
-  // -- Build UI structure ------------------------------------------------------------------------------
+  /* ─────────────────────────────────────────────────────────────── */
+  /* BUILD */
+  /* ─────────────────────────────────────────────────────────────── */
+
   build(): void {
-    if (!this.fontsReady) {
-      console.warn("[MolecularUIPanel] build() called before fonts ready — text may be broken");
-    }
-    console.log('[UI] Building MolecularUIPanel...');
     this.addHeader("MolecularVR");
     this.addDivider();
+
+    /* REPRESENTATION */
     this.addSectionLabel("REPRESENTATION");
+
     this.addSegmentedRow(
       "Mode",
       [
         {
           label: "Space fill",
-          onSelect: () =>
-            this.moleculeController.setRepresentation("spacefill"),
+          onSelect: () => this.controller.setRepresentation("spacefill"),
         },
         {
           label: "Ball+stick",
-          onSelect: () =>
-            this.moleculeController.setRepresentation("ball-stick"),
+          onSelect: () => this.controller.setRepresentation("ball-stick"),
         },
       ],
       0,
     );
+
     this.addSegmentedRow(
       "Color",
       [
-        {
-          label: "CPK",
-          onSelect: () => this.moleculeController.setColorScheme("cpk"),
-        },
+        { label: "CPK", onSelect: () => this.controller.setColorScheme("cpk") },
         {
           label: "Elemental",
-          onSelect: () => this.moleculeController.setColorScheme("elemental"),
+          onSelect: () => this.controller.setColorScheme("elemental"),
         },
         {
           label: "Custom",
-          onSelect: () => this.moleculeController.setColorScheme("custom"),
+          onSelect: () => this.controller.setColorScheme("custom"),
         },
       ],
       0,
     );
+
     this.addToggleRow("Atoms", true, (v) =>
-      this.moleculeController.setVisibility("atoms", v),
+      this.controller.setVisibility("atoms", v),
     );
     this.addToggleRow("Bonds", true, (v) =>
-      this.moleculeController.setVisibility("bonds", v),
+      this.controller.setVisibility("bonds", v),
     );
+
     this.addDivider();
-    this.addSectionLabel("TRAJECTORY");
-    // this.addButtonRow([
-    //   { label: "<<", onSelect: () => { } },
-    //   { label: ">", onSelect: () => { } },
-    //   { label: ">>", onSelect: () => { } },
-    // ]);
+
+    /* TRAJECTORY */
+    if (this.trajectoryPlayer) {
+      this.addSectionLabel("TRAJECTORY");
+      this.addButtonRow([
+        { label: "Start", onSelect: () => this.trajectoryPlayer?.play() },
+        { label: "Pause", onSelect: () => this.trajectoryPlayer?.pause() },
+        { label: "End", onSelect: () => this.trajectoryPlayer?.stop() },
+      ]);
+
+      const frameCount = this.trajectoryPlayer.getFrameCount();
+
+      this.addSegmentedRow(
+        "Frame",
+        [
+          {
+            label: "Reset",
+            onSelect: () => this.trajectoryPlayer?.setFrame(0),
+          },
+          {
+            label: "Prev",
+            onSelect: () => {
+              const f = this.trajectoryPlayer!.getCurrentFrame();
+              this.trajectoryPlayer!.setFrame(Math.max(0, f - 1));
+            },
+          },
+          {
+            label: "Next",
+            onSelect: () => {
+              const f = this.trajectoryPlayer!.getCurrentFrame();
+              this.trajectoryPlayer!.setFrame(Math.min(frameCount - 1, f + 1));
+            },
+          },
+          {
+            label: "End",
+            onSelect: () => this.trajectoryPlayer?.setFrame(frameCount - 1),
+          },
+        ],
+        0,
+      );
+    }
+
+    this.addDivider();
+
+    /* THEME */
+    this.addSectionLabel("THEME");
+
+    this.addSegmentedRow(
+      "Mode",
+      [
+        { label: "Light", onSelect: () => this.setTheme("light") },
+        { label: "Dark", onSelect: () => this.setTheme("dark") },
+      ],
+      1,
+    );
+
     this.addDivider();
     this.addAtomInfoSection();
-    console.log('[UI] Panel build complete. Interactables:', this.interactables.length);
   }
 
-  // -- Section builders ------------------------------------------------------------------------------
+  /* ─────────────────────────────────────────────────────────────── */
+  /* UI BUILDERS */
+  /* ─────────────────────────────────────────────────────────────── */
 
-  private addHeader(title: string): void {
+  private addHeader(title: string) {
     const row = makeBlock({
-      width: PANEL_W - PAD * 2,
-      height: 0.046,
-      contentDirection: "row",
-      justifyContent: "center",
-      alignItems: "center",
+      width: INNER_W,
+      height: 0.026,
       backgroundOpacity: 0,
-      margin: 0.006,
     });
     row.add(
       makeText(title, {
-        fontSize: 0.018,
-        fontColor: Colors.textMain,
+        fontSize: 0.011,
+        fontColor: this.currentColors.textMain,
       }),
     );
     this.root.add(row);
   }
 
-  private addDivider(): void {
-    const line = makeBlock({
-      width: PANEL_W - PAD * 4,
-      height: 0.001,
-      backgroundColor: Colors.border,
-      backgroundOpacity: 1,
-      margin: 0.006,
-    });
-    this.root.add(line);
+  private addDivider() {
+    this.root.add(
+      makeBlock({
+        width: INNER_W * 0.96,
+        height: 0.001,
+        backgroundColor: this.currentColors.border,
+        backgroundOpacity: 1,
+      }),
+    );
   }
 
-  private addSectionLabel(text: string): void {
+  private addSectionLabel(text: string) {
     const row = makeBlock({
-      width: PANEL_W - PAD * 2,
-      height: 0.022,
-      contentDirection: "row",
-      justifyContent: "start",
-      alignItems: "center",
+      width: INNER_W,
+      height: 0.013,
       backgroundOpacity: 0,
-      margin: 0.003,
     });
     row.add(
       makeText(text, {
-        fontSize: 0.009,
-        fontColor: Colors.textDim,
+        fontSize: 0.006,
+        fontColor: this.currentColors.textDim,
       }),
     );
     this.root.add(row);
   }
 
-  // A row with a label on the left and 2-3 segmented option buttons on the right.
-  // activeIndex is the initially selected option.
+  /* ─────────────────────────────────────────────────────────────── */
+  /* SEGMENTED ROW (CORRECT IMPLEMENTATION) */
+  /* ─────────────────────────────────────────────────────────────── */
+
   private addSegmentedRow(
     label: string,
-    options: Array<{ label: string; onSelect: () => void }>,
-    activeIndex: number,
-  ): void {
+    options: { label: string; onSelect: () => void }[],
+    initialIndex: number,
+  ) {
+    let active = initialIndex;
+    let hovered = -1;
+
     const row = makeBlock({
-      width: PANEL_W - PAD * 2,
+      width: INNER_W,
       height: ROW_H,
       contentDirection: "row",
-      // justifyContent: "space-evenly",
       alignItems: "center",
       backgroundOpacity: 0,
-      margin: 0.003,
     });
 
-    row.add(makeText(label, { fontSize: 0.011, fontColor: Colors.textDim }));
+    row.add(
+      makeText(label, {
+        fontSize: 0.007,
+        fontColor: this.currentColors.textDim,
+      }),
+    );
 
-    const btnW = ((PANEL_W - PAD * 2) * 0.58) / options.length - 0.004;
+    const btns: any[] = [];
 
-    const btns: ThreeMeshUI.Block[] = [];
+    const render = () => {
+      btns.forEach(({ btn, text }, i) => {
+        const isActive = i === active;
+        const isHover = i === hovered;
 
-    options.map((opt, i) => {
-      const isActive = i === activeIndex;
+        let bg = this.currentColors.sectionBg;
+        let fg = this.currentColors.textDim;
+        let op = 0.7;
+
+        if (isActive) {
+          bg = this.currentColors.accent;
+          fg = new THREE.Color(0xffffff);
+          op = 0.9;
+        } else if (isHover) {
+          bg = this.currentColors.hover;
+          fg = this.currentColors.textMain;
+          op = 1;
+        }
+
+        btn.set({ backgroundColor: bg, backgroundOpacity: op });
+        text.set({ fontColor: fg });
+      });
+    };
+
+    options.forEach((opt, i) => {
       const btn = makeBlock({
-        width: btnW,
+        width: 0.05,
         height: BTN_H,
-        borderRadius: 0.006,
-        backgroundColor: isActive ? Colors.accent : Colors.sectionBg,
-        backgroundOpacity: isActive ? 0.9 : 0.7,
         justifyContent: "center",
         alignItems: "center",
-        margin: 0.002,
       });
 
-      btn.add(
-        makeText(opt.label, {
-          fontSize: 0.01,
-          fontColor: isActive ? new THREE.Color(0xffffff) : Colors.textDim,
-        }),
-      );
+      const text = makeText(opt.label, { fontSize: 0.0065 });
+      btn.add(text);
 
-      setupState(btn, { state: "idle" });
-      setupState(btn, {
-        state: "hovered",
-        attributes: { backgroundColor: Colors.hover, backgroundOpacity: 0.9 },
-      });
-      setupState(btn, {
-        state: "selected",
-        attributes: { backgroundColor: Colors.accent, backgroundOpacity: 0.9 },
-        onSet: () => {
-          // Reset all siblings to idle appearance
-          btns.forEach((b, j) => {
-            setState(b, "idle");
-            // Recolor text inside sibling buttons
-            const t = (b as any).children?.[0];
-            if (t)
-              updateTextProperties(t, {
-                fontColor: j === i ? new THREE.Color(0xffffff) : Colors.textDim,
-              });
-          });
+      btn.userData = {
+        hover: () => {
+          hovered = i;
+          render();
+        },
+        unhover: () => {
+          hovered = -1;
+          render();
+        },
+        click: () => {
+          active = i;
+          hovered = -1;
+          render();
           opt.onSelect();
         },
+      };
+
+      this.interactables.push({
+        block: btn,
+        onSelect: () => btn.userData.click(),
       });
 
-      btns.push(btn);
-
-      setState(btn, isActive ? "selected" : "idle");
-
-      this.interactables.push({ block: btn, onSelect: opt.onSelect });
+      btns.push({ btn, text });
       row.add(btn);
-      return btn;
     });
 
     this.root.add(row);
+    render();
   }
 
-  // A row with a label and a toggle button (on/off).
+  /* ─────────────────────────────────────────────────────────────── */
+
   private addToggleRow(
     label: string,
-    initialValue: boolean,
-    onChange: (value: boolean) => void,
-  ): void {
-    let current = initialValue;
+    initial: boolean,
+    onChange: (v: boolean) => void,
+  ) {
+    let state = initial;
 
     const row = makeBlock({
-      width: PANEL_W - PAD * 2,
+      width: INNER_W,
       height: ROW_H,
-      contentDirection: "row",
-      // justifyContent: "space-between",
-      alignItems: "center",
       backgroundOpacity: 0,
-      margin: 0.003,
     });
 
-    row.add(makeText(label, { fontSize: 0.011, fontColor: Colors.textDim }));
+    row.add(
+      makeText(label, {
+        fontSize: 0.007,
+        fontColor: this.currentColors.textDim,
+      }),
+    );
 
     const toggle = makeBlock({
-      width: 0.052,
-      height: 0.026,
-      borderRadius: 0.013,
-      backgroundColor: current ? Colors.accent : Colors.sectionBg,
-      backgroundOpacity: 0.9,
+      width: 0.032,
+      height: 0.016,
+      backgroundColor: state
+        ? this.currentColors.accent
+        : this.currentColors.sectionBg,
       justifyContent: "center",
       alignItems: "center",
     });
 
-    const indicator = makeText(current ? "ON" : "OFF", {
-      fontSize: 0.009,
-      fontColor: current ? new THREE.Color(0xffffff) : Colors.textDim,
-    });
-    toggle.add(indicator);
+    const text = makeText(state ? "ON" : "OFF", { fontSize: 0.006 });
+    toggle.add(text);
 
-    setupState(toggle, { state: "idle" });
-    setupState(toggle, { state: "hovered", attributes: { backgroundOpacity: 1.0 } });
-    setupState(toggle, {
-      state: "selected",
-      onSet: () => {
-        current = !current;
-        updateBlockProperties(toggle, {
-          backgroundColor: current ? Colors.accent : Colors.sectionBg,
-          backgroundOpacity: 0.9,
+    toggle.userData = {
+      click: () => {
+        state = !state;
+        updateBlock(toggle, {
+          backgroundColor: state
+            ? this.currentColors.accent
+            : this.currentColors.sectionBg,
         });
-        updateTextProperties(indicator, {
-          content: current ? "ON" : "OFF",
-          fontColor: current ? new THREE.Color(0xffffff) : Colors.textDim,
-        });
-        setState(toggle, "idle");
-        onChange(current);
+        updateText(text, { content: state ? "ON" : "OFF" });
+        onChange(state);
       },
-    });
-    setState(toggle, "idle");
+    };
 
-    this.interactables.push({ block: toggle, onSelect: () => setState(toggle, "selected") });
+    this.interactables.push({
+      block: toggle,
+      onSelect: () => toggle.userData.click(),
+    });
+
     row.add(toggle);
     this.root.add(row);
   }
 
-  // A row of simple action buttons (trajectory controls etc.)
-  // private addButtonRow(buttons: Array<{ label: string; onSelect: () => void }>): void {
-  //   const row = makeBlock({
-  //     width: PANEL_W - PAD * 2,
-  //     height: ROW_H,
-  //     contentDirection: "row",
-  //     justifyContent: "center",
-  //     alignItems: "center",
-  //     backgroundOpacity: 0,
-  //     margin: 0.003,
-  //     gap: 0.008,
-  //   });
+  /* ─────────────────────────────────────────────────────────────── */
 
-  //   for (const btn of buttons) {
-  //     const block = makeBlock({
-  //       width: 0.054,
-  //       height: BTN_H,
-  //       borderRadius: 0.019,
-  //       backgroundColor: Colors.sectionBg,
-  //       backgroundOpacity: 0.8,
-  //       justifyContent: "center",
-  //       alignItems: "center",
-  //     });
-  //     block.add(makeText(btn.label, { fontSize: 0.014, fontColor: Colors.textDim }));
+  private addButtonRow(buttons: { label: string; onSelect: () => void }[]) {
+    const row = makeBlock({
+      width: INNER_W,
+      height: ROW_H,
+      contentDirection: "row",
+      justifyContent: "center",
+    });
 
-  //     setupState(block, { state: "idle" });
-  //     setupState(block, { state: "hovered", attributes: { backgroundColor: Colors.hover, backgroundOpacity: 1 } });
-  //     setupState(block, {
-  //       state: "selected",
-  //       attributes: { backgroundColor: Colors.accent, backgroundOpacity: 0.9 },
-  //       onSet: () => {
-  //         btn.onSelect();
-  //         setTimeout(() => setState(block, "idle"), 150);
-  //       },
-  //     });
-  //     setState(block, "idle");
+    buttons.forEach((b) => {
+      const btn = makeBlock({
+        width: 0.028,
+        height: BTN_H,
+        backgroundColor: this.currentColors.sectionBg,
+        justifyContent: "center",
+        alignItems: "center",
+      });
 
-  //     this.interactables.push({ block, onSelect: btn.onSelect });
-  //     row.add(block);
-  //   }
+      btn.add(makeText(b.label, { fontSize: 0.008 }));
 
-  //   this.root.add(row);
-  // }
+      btn.userData = { click: b.onSelect };
 
-  // Atom info area — updated via updateAtomInfo()
-  private addAtomInfoSection(): void {
-    const container = makeBlock({
-      width: PANEL_W - PAD * 2,
-      height: 0.072,
-      backgroundColor: Colors.sectionBg,
-      backgroundOpacity: 0.6,
-      borderRadius: 0.008,
-      contentDirection: "column",
+      this.interactables.push({
+        block: btn,
+        onSelect: () => btn.userData.click(),
+      });
+
+      row.add(btn);
+    });
+
+    this.root.add(row);
+  }
+
+  /* ─────────────────────────────────────────────────────────────── */
+
+  private addAtomInfoSection() {
+    const box = makeBlock({
+      width: INNER_W,
+      height: 0.042,
+      backgroundColor: this.currentColors.sectionBg,
       justifyContent: "center",
       alignItems: "center",
-      margin: 0.004,
     });
 
     this.infoText = makeText("Select an atom", {
-      fontSize: 0.010,
-      fontColor: Colors.textDim,
+      fontSize: 0.007,
+      fontColor: this.currentColors.textDim,
     });
-    container.add(this.infoText);
-    this.root.add(container);
+
+    box.add(this.infoText);
+    this.root.add(box);
   }
 
-  // -- Update atom info -----------------------------------------------------------------------
-  updateAtomInfo(index: number | null, atoms: Atom[]): void {
+  /* ─────────────────────────────────────────────────────────────── */
+
+  updateAtomInfo(index: number | null, atoms: Atom[]) {
     if (index === null || !atoms[index]) {
-      updateTextProperties(this.infoText, {
-        content: "Select an atom",
-        fontColor: Colors.textDim,
-      });
+      updateText(this.infoText, { content: "Select an atom" });
       return;
     }
 
-    const atom = atoms[index];
-    const lines: string[] = [
-      `${atom.element}  ${atom.atomName}`,
-      `${atom.residueName} ${atom.residueSeq}  Chain ${atom.chainId}`,
-    ];
-    if (atom.bFactor != null && Number.isFinite(atom.bFactor)) {
-      lines.push(`B ${atom.bFactor.toFixed(1)}  Occ ${atom.occupancy?.toFixed(2) ?? "—"}`);
-    }
+    const a = atoms[index];
 
-    updateTextProperties(this.infoText, {
-      content: lines.join("\n"),
-      fontColor: Colors.textAccent,
+    const text = `${a.element} ${a.atomName}\n${a.residueName} ${a.residueSeq}`;
+
+    updateText(this.infoText, {
+      content: text,
+      fontColor: this.currentColors.textAccent,
     });
-    // this.infoText.set({ content: lines.join("\n"), fontColor: Colors.textAccent } as any);
   }
 
-  // -- Placement helpers ----------------------------------------------------------------------------
+  /* ─────────────────────────────────────────────────────────────── */
 
-  /** Place panel in world space — used when VR session is active. */
-  placeInWorld(position: THREE.Vector3, rotationY = 0): void {
-    if (this.root.parent !== null && !(this.root.parent instanceof THREE.Scene)) {
-      this.scene.attach(this.root);
-    } else if (!this.root.parent) {
-      this.scene.add(this.root);
+  setTheme(mode: "light" | "dark") {
+    this.currentColors = mode === "light" ? LIGHT_Colors : Colors;
+
+    // this.root.set({
+    //   backgroundColor: this.currentColors.panelBg,
+    // });
+    updateBlock(this.root, { backgroundColor: this.currentColors.panelBg });
+
+    if (mode === "dark") {
+      this.scene.background = new THREE.Color(0x202020);
+      this.lights.ambient.intensity = 0.4;
+      this.lights.hemi.intensity = 0.5;
+      this.lights.keyLight.intensity = 1.2;
     }
-    this.root.position.copy(position);
-    this.root.rotation.set(0, rotationY, 0);
+
+    if (mode === "light") {
+      this.scene.background = new THREE.Color(0xd7e4f3); // #d7e4f3 is a light gray-blue that provides good contrast without being too harsh
+      this.lights.ambient.intensity = 0.8;
+      this.lights.hemi.intensity = 0.7;
+      this.lights.keyLight.intensity = 1.5;
+    }
+
+    // this.controller.setTheme(mode);
   }
 
-  /** Attach panel to camera for desktop screen-space display (not used — desktop uses DOM). */
-  placeOnCamera(camera: THREE.Camera): void {
+  /* ─────────────────────────────────────────────────────────────── */
+
+  placeInWorld(pos: THREE.Vector3, rotY = 0) {
+    this.scene.add(this.root);
+    this.root.position.copy(pos);
+    this.root.rotation.set(0, rotY, 0);
+  }
+
+  placeOnCamera(camera: THREE.Camera) {
     camera.add(this.root);
-    this.root.position.set(0.28, 0.0, -0.55);
+    this.root.position.set(0.28, 0.02, -0.55);
     this.root.rotation.set(0, 0, 0);
   }
 
   show(): void {
-    console.log('[UI] Showing VR panel');
+    console.log("[UI] Showing VR panel");
     this.root.visible = true;
   }
-
   hide(): void {
-    console.log('[UI] Hiding VR panel');
+    console.log("[UI] Hiding VR panel");
     this.root.visible = false;
   }
-
   dispose(): void {
-    console.log('[UI] Disposing VR panel');
+    console.log("[UI] Disposing VR panel");
     this.root.parent?.remove(this.root);
   }
 }

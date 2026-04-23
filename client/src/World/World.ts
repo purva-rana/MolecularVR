@@ -145,7 +145,16 @@ export class World {
     }
 
     // -- VR panel (built before session starts so fonts preload )-----------------
-    this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
+    this.vrPanel = new MolecularUIPanel(
+      this.moleculeController,
+      this.scene,
+      {
+        ambient: this.ambient,
+        hemi: this.hemi,
+        keyLight: this.keyLight,
+      },
+      trajectoryPlayer,
+    );
     this.scene.add(this.vrPanel.root);
     // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer);
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
@@ -544,7 +553,7 @@ export class World {
     xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
 
     // offset in front of user
-    this.vrPanel.root.translateZ(-0.8); 
+    this.vrPanel.root.translateZ(-0.8);
     this.vrPanel.root.translateX(0.4);
 
     // -- Handle molecule manipulation with SELECT (move + rotate) -------------------------
@@ -634,7 +643,8 @@ export class World {
       const currentDistance = currentControllerPosition.distanceTo(
         this.moleculeController.group.position,
       );
-      const scaleFactor = ( currentDistance / this.initialControllerDistance ) * 5;
+      const scaleFactor =
+        (currentDistance / this.initialControllerDistance) * 5;
       const newScale = Math.max(
         0.1,
         Math.min(10, this.initialMoleculeScale * scaleFactor),

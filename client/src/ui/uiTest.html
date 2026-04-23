@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MolecularUIPanel — Dev Test</title>
+    <title>MolecularUIPanel - Dev Test</title>
     <style>
       * {
         margin: 0;
@@ -69,6 +69,7 @@
     <script type="module">
       import * as THREE from "three";
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      import { VRButton } from "three/addons/webxr/VRButton.js";
       import ThreeMeshUI from "three-mesh-ui";
 
       const FONT_JSON =
@@ -203,6 +204,9 @@
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.xr.enabled = true;
+
+      document.body.appendChild(VRButton.createButton(renderer));
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x111114);
@@ -960,12 +964,11 @@
       uiPanel.build();
       uiPanel.placeOnCamera(camera);
 
-      uiPanel.hide(); 
+      uiPanel.hide();
       await waitForFullLayout(uiPanel);
 
       uiPanel.show();
       log("Ready — layout fully stable");
-
 
       function waitForFullLayout(panel, maxFrames = 120) {
         return new Promise((resolve) => {
@@ -992,7 +995,7 @@
             const snap = snapshot();
 
             if (snap === lastSnapshot && frame > 5) {
-              resolve(); 
+              resolve();
               return;
             }
 
@@ -1147,13 +1150,11 @@
       });
 
       // ─── Render loop ───────────────────────────────────────────────────────────
-      function animate() {
-        requestAnimationFrame(animate);
-        controls.update();
-        ThreeMeshUI.update(); // must be called every frame
+      renderer.setAnimationLoop(() => {
+        controls.update(); // still fine for desktop fallback
+        ThreeMeshUI.update();
         renderer.render(scene, camera);
-      }
-      animate();
+      });
     </script>
   </body>
 </html>
