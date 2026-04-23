@@ -23,7 +23,7 @@ import { KeyboardSystem } from "./KeyboardSystem";
 //                       → scales from 0.1x to 10x based on controller distance from molecule center
 //  Visual Rays          → dynamic length clips to first intersection for accurate pointing feedback
 //
-//  Interaction Priority: 
+//  Interaction Priority:
 //    - SELECT grabs whichever object ray hits first (molecule or panel)
 //    - SQUEEZE only affects molecule (for scaling)
 //    - Both controllers work independently with same controls
@@ -35,8 +35,8 @@ import { KeyboardSystem } from "./KeyboardSystem";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -4.5);  // right of molecule, eye height
-const VR_PANEL_ROT_Y = -0.3;   // slight inward angle toward viewer
+const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -2.5); // right of molecule, eye height
+const VR_PANEL_ROT_Y = -0.3; // slight inward angle toward viewer
 
 export class World {
   private scene: THREE.Scene;
@@ -58,10 +58,6 @@ export class World {
   private VRButton!: HTMLElement;
   private onResizeBound = () => this.onResize();
 
-  // VR controller state for squeeze-to-rotate
-  // private squeezeHeld = false;
-  // private previousControllerDistance: number | null = null;
-
   // VR controller interaction state
   private moleculeGrabbedBySelect = false;
   private moleculeGrabbedByGrip = false;
@@ -77,7 +73,7 @@ export class World {
   private initialMoleculeScale = 1;
   private tempMatrix = new THREE.Matrix4();
   private controllerRaycaster = new THREE.Raycaster();
-  
+
   // Controller rays for visual feedback
   private rayLeft: THREE.Line | null = null;
   private rayRight: THREE.Line | null = null;
@@ -120,7 +116,7 @@ export class World {
   }
 
   private async init(container: HTMLElement) {
-    console.log('[World] Initializing...');
+    console.log("[World] Initializing...");
 
     // -- Molecule loading -----------------------------------------------------------
     this.moleculeController = new MoleculeController(this.scene);
@@ -137,7 +133,7 @@ export class World {
     // Load trajectory
     await this.moleculeController.loadFromFile(topologyFile); // topology only
     await this.moleculeController.loadTrajectoryFromJSON("trajectory.json");
-    console.log('[World] MoleculeController created with trajectory');
+    console.log("[World] MoleculeController created with trajectory");
 
     // Add trajectory player to animation loop
     const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();
@@ -151,14 +147,14 @@ export class World {
     // -- VR panel (built before session starts so fonts preload )-----------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController, this.scene);
     this.scene.add(this.vrPanel.root);
-    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer); 
+    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer);
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
     this.vrPanel.hide(); // start hidden, shown on XR session start
 
     await this.vrPanel.waitForFonts();
     this.vrPanel.build();
 
-    console.log('[World] VR Panel initialized');
+    console.log("[World] VR Panel initialized");
 
     // -- Initialize interaction system ( Desktop + VR) ------------------------------
     this.interaction = new InteractionSystem(
@@ -177,14 +173,14 @@ export class World {
       },
     );
 
-    console.log('[World] Interaction system initialized');
+    console.log("[World] Interaction system initialized");
 
     // XR controller setup
-    // VR Controller 0 - trigger for atom selection
+    // VR Controller 0 - trigger for atom selection and grabbing, grip for scaling
     const xrController0 = this.renderer.xr.getController(0);
     this.scene.add(xrController0);
     this.interaction.initXRController(xrController0);
-    // VR controller 0 — squeeze for molecule rotation, thumbstick for rotate
+    // VR controller 0 — squeeze for molecule scaling
     this.initVRMoleculeControls(xrController0);
     this.addControllerRay(xrController0);
 
@@ -195,8 +191,7 @@ export class World {
     this.addControllerRay(xrController1);
     this.initVRMoleculeControls(xrController1);
 
-
-    console.log('[World] XR controllers initialized');
+    console.log("[World] XR controllers initialized");
 
     // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
     this.loop.updatables.push({
@@ -204,22 +199,33 @@ export class World {
     });
 
     // -- ui manager (DOM) ------------------------------------------------------
-    this.ui = new UISystem(container, this.moleculeController, this.scene, {
-      ambient: this.ambient,
-      hemi: this.hemi,
-      keyLight: this.keyLight
-    },
-      trajectoryPlayer
+    this.ui = new UISystem(
+      container,
+      this.moleculeController,
+      this.scene,
+      {
+        ambient: this.ambient,
+        hemi: this.hemi,
+        keyLight: this.keyLight,
+      },
+      trajectoryPlayer,
     );
     this.ui.init();
-    console.log('[World] DOM UI system initialized');
+    console.log("[World] DOM UI system initialized");
 
     // -- Developer watermark ------------------------------------------------------
     this.addDevCredit(container);
 
     // -- Dual-mode: swap DOM ↔ in-world UI on XR session events -----------------
     this.renderer.xr.addEventListener("sessionstart", () => {
-      console.log('[World] XR session started');
+      const session = this.renderer.xr.getSession();
+      // Prevent XRWebGLBinding construction on emulator
+      if (session && !(session as any)._isRealSession) {
+        Object.defineProperty(session, "renderState", {
+          get: () => ({ baseLayer: null }),
+        });
+      }
+      console.log("[World] XR session started");
 
       // Hide DOM controls - invisible inside a headset.
       this.ui.setDOMPanelVisible(true);
@@ -230,7 +236,6 @@ export class World {
       // this.vrPanel.root.position.set(0.35, -0.1, -0.6); // Right of center, slightly down, in front
       // this.vrPanel.root.rotation.set(0, -0.2, 0); // Slight angle inward
 
-
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
@@ -238,10 +243,9 @@ export class World {
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
-      console.log('[World] XR session ended');
+      console.log("[World] XR session ended");
       this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
-
 
       // Detach panel from camera and hide
       this.camera.remove(this.vrPanel.root);
@@ -283,7 +287,11 @@ export class World {
     this.controls.target.set(0, 0, 0);
     this.controls.update();
 
-    console.log('[World] Initialization complete. Scene contains', this.scene.children.length, 'objects');
+    console.log(
+      "[World] Initialization complete. Scene contains",
+      this.scene.children.length,
+      "objects",
+    );
 
     /* Example cube to test interaction system, can be removed later 
     const cube = new Cube();
@@ -299,29 +307,41 @@ export class World {
   // SQUEEZE (grip) → scale molecule based on distance
   private initVRMoleculeControls(controller: THREE.XRTargetRaySpace): void {
     // SELECT events - move and rotate
-    controller.addEventListener("selectstart", (event) => this.onSelectStart(event));
-    controller.addEventListener("selectend", (event) => this.onSelectEnd(event));
-    
+    controller.addEventListener("selectstart", (event) =>
+      this.onSelectStart(event),
+    );
+    controller.addEventListener("selectend", (event) =>
+      this.onSelectEnd(event),
+    );
+
     // SQUEEZE events - scale
-    controller.addEventListener("squeezestart", (event) => this.onSqueezeStart(event));
-    controller.addEventListener("squeezeend", (event) => this.onSqueezeEnd(event));
+    controller.addEventListener("squeezestart", (event) =>
+      this.onSqueezeStart(event),
+    );
+    controller.addEventListener("squeezeend", (event) =>
+      this.onSqueezeEnd(event),
+    );
   }
 
   private onSelectStart(event: any): void {
     const controller = event.target as THREE.XRTargetRaySpace;
-    
+
     this.tempMatrix.identity().extractRotation(controller.matrixWorld);
-    this.controllerRaycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
-    this.controllerRaycaster.ray.direction.set(0, 0, -1).applyMatrix4(this.tempMatrix);
-    
+    this.controllerRaycaster.ray.origin.setFromMatrixPosition(
+      controller.matrixWorld,
+    );
+    this.controllerRaycaster.ray.direction
+      .set(0, 0, -1)
+      .applyMatrix4(this.tempMatrix);
+
     // Get interactable objects
     const interactableObjects: THREE.Object3D[] = [];
-    
+
     // Add molecule group
     if (this.moleculeController?.group) {
       interactableObjects.push(this.moleculeController.group);
     }
-    
+
     // Add VR panel meshes
     if (this.vrPanel?.root.visible) {
       this.vrPanel.root.traverse((obj) => {
@@ -330,26 +350,39 @@ export class World {
         }
       });
     }
-    
-    const intersections = this.controllerRaycaster.intersectObjects(interactableObjects, true);
-    
+
+    const intersections = this.controllerRaycaster.intersectObjects(
+      interactableObjects,
+      true,
+    );
+
     if (intersections.length > 0) {
       const hitObject = intersections[0].object;
-      
+
       // Check if hit molecule
-      if (this.moleculeController?.group && 
-          (hitObject === this.moleculeController.group || 
-           this.moleculeController.group.children.includes(hitObject) ||
-           hitObject.parent === this.moleculeController.group)) {
+      if (
+        this.moleculeController?.group &&
+        (hitObject === this.moleculeController.group ||
+          this.moleculeController.group.children.includes(hitObject) ||
+          hitObject.parent === this.moleculeController.group)
+      ) {
         this.moleculeGrabbedBySelect = true;
         this.grabbingController = controller;
-        
-        this.initialControllerPosition.setFromMatrixPosition(controller.matrixWorld);
-        this.initialControllerQuaternion.setFromRotationMatrix(controller.matrixWorld);
-        this.initialMoleculePosition.copy(this.moleculeController.group.position);
-        this.initialMoleculeRotation.copy(this.moleculeController.group.rotation);
-        
-        console.log('[World - VR] Molecule grabbed by SELECT');
+
+        this.initialControllerPosition.setFromMatrixPosition(
+          controller.matrixWorld,
+        );
+        this.initialControllerQuaternion.setFromRotationMatrix(
+          controller.matrixWorld,
+        );
+        this.initialMoleculePosition.copy(
+          this.moleculeController.group.position,
+        );
+        this.initialMoleculeRotation.copy(
+          this.moleculeController.group.rotation,
+        );
+
+        console.log("[World - VR] Molecule grabbed by SELECT");
       }
       // Check if hit VR panel
       else if (this.vrPanel?.root.visible) {
@@ -357,81 +390,108 @@ export class World {
         this.vrPanel.root.traverse((obj) => {
           if (obj === hitObject) hitPanel = true;
         });
-        
+
         if (hitPanel) {
           this.panelGrabbedBySelect = true;
           this.grabbingController = controller;
-          
-          this.initialControllerPosition.setFromMatrixPosition(controller.matrixWorld);
-          this.initialControllerQuaternion.setFromRotationMatrix(controller.matrixWorld);
+
+          this.initialControllerPosition.setFromMatrixPosition(
+            controller.matrixWorld,
+          );
+          this.initialControllerQuaternion.setFromRotationMatrix(
+            controller.matrixWorld,
+          );
           this.initialPanelPosition.copy(this.vrPanel.root.position);
           this.initialPanelRotation.copy(this.vrPanel.root.rotation);
-          
-          console.log('[World - VR] Panel grabbed by SELECT');
+
+          console.log("[World - VR] Panel grabbed by SELECT");
         }
       }
     }
   }
 
   private onSelectEnd(event: any): void {
-    if (this.grabbingController === event.target && this.moleculeGrabbedBySelect) {
+    if (
+      this.grabbingController === event.target &&
+      this.moleculeGrabbedBySelect
+    ) {
       this.moleculeGrabbedBySelect = false;
       this.grabbingController = null;
-      console.log('[World - VR] Molecule released from SELECT');
+      console.log("[World - VR] Molecule released from SELECT");
     }
     if (this.grabbingController === event.target && this.panelGrabbedBySelect) {
       this.panelGrabbedBySelect = false;
       this.grabbingController = null;
-      console.log('[World - VR] Panel released from SELECT');
+      console.log("[World - VR] Panel released from SELECT");
     }
   }
 
   private onSqueezeStart(event: any): void {
     const controller = event.target as THREE.XRTargetRaySpace;
-    
+
     this.tempMatrix.identity().extractRotation(controller.matrixWorld);
-    this.controllerRaycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
-    this.controllerRaycaster.ray.direction.set(0, 0, -1).applyMatrix4(this.tempMatrix);
-    
+    this.controllerRaycaster.ray.origin.setFromMatrixPosition(
+      controller.matrixWorld,
+    );
+    this.controllerRaycaster.ray.direction
+      .set(0, 0, -1)
+      .applyMatrix4(this.tempMatrix);
+
     const interactableObjects: THREE.Object3D[] = [];
     if (this.moleculeController?.group) {
       interactableObjects.push(this.moleculeController.group);
     }
-    
-    const intersections = this.controllerRaycaster.intersectObjects(interactableObjects, true);
-    
+
+    const intersections = this.controllerRaycaster.intersectObjects(
+      interactableObjects,
+      true,
+    );
+
     if (intersections.length > 0 && this.moleculeController?.group) {
       const hitObject = intersections[0].object;
-      
-      if (hitObject === this.moleculeController.group || 
-          this.moleculeController.group.children.includes(hitObject) ||
-          hitObject.parent === this.moleculeController.group) {
+
+      if (
+        hitObject === this.moleculeController.group ||
+        this.moleculeController.group.children.includes(hitObject) ||
+        hitObject.parent === this.moleculeController.group
+      ) {
         this.moleculeGrabbedByGrip = true;
         this.grabbingController = controller;
-        
-        this.initialControllerPosition.setFromMatrixPosition(controller.matrixWorld);
-        this.initialControllerDistance = this.initialControllerPosition.distanceTo(this.moleculeController.group.position);
+
+        this.initialControllerPosition.setFromMatrixPosition(
+          controller.matrixWorld,
+        );
+        this.initialControllerDistance =
+          this.initialControllerPosition.distanceTo(
+            this.moleculeController.group.position,
+          );
         this.initialMoleculeScale = this.moleculeController.group.scale.x;
-        
-        console.log('[World - VR] Molecule grabbed by SQUEEZE for scaling');
+
+        console.log("[World - VR] Molecule grabbed by SQUEEZE for scaling");
       }
     }
   }
 
   private onSqueezeEnd(event: any): void {
-    if (this.grabbingController === event.target && this.moleculeGrabbedByGrip) {
+    if (
+      this.grabbingController === event.target &&
+      this.moleculeGrabbedByGrip
+    ) {
       this.moleculeGrabbedByGrip = false;
       this.grabbingController = null;
-      console.log('[World - VR] Molecule released from SQUEEZE');
+      console.log("[World - VR] Molecule released from SQUEEZE");
     }
   }
 
-  private updateRayVisuals(ray: THREE.Line, intersections: THREE.Intersection[]): void {
+  private updateRayVisuals(
+    ray: THREE.Line,
+    intersections: THREE.Intersection[],
+  ): void {
     if (!ray.geometry) return;
-    
+
     const positions = ray.geometry.attributes.position.array as Float32Array;
     const maxDistance = ray.userData.maxDistance || 5;
-    
+
     if (intersections.length > 0) {
       // Clip ray to first intersection
       const distance = Math.min(intersections[0].distance, maxDistance);
@@ -444,19 +504,19 @@ export class World {
       positions[4] = 0;
       positions[5] = -maxDistance;
     }
-    
+
     ray.geometry.attributes.position.needsUpdate = true;
   }
 
   private addControllerRay(controller: THREE.XRTargetRaySpace): void {
     const rayGeometry = new THREE.BufferGeometry();
-    const positions = new Float32Array([
-      0, 0, 0,
-      0, 0, -5 
-    ]);
-    rayGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const positions = new Float32Array([0, 0, 0, 0, 0, -5]);
+    rayGeometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(positions, 3),
+    );
     rayGeometry.setDrawRange(0, 2);
-    
+
     const rayMaterial = new THREE.LineBasicMaterial({
       color: 0xffffff,
       opacity: 0.7,
@@ -466,7 +526,7 @@ export class World {
     rayLine.userData.maxDistance = 5;
     rayLine.name = "ray";
     controller.add(rayLine);
-    
+
     // Store references for both controllers
     if (!this.rayLeft) {
       this.rayLeft = rayLine;
@@ -484,72 +544,111 @@ export class World {
     xrCamera.getWorldQuaternion(this.vrPanel.root.quaternion);
 
     // offset in front of user
-    this.vrPanel.root.translateZ(-1.6);
-    this.vrPanel.root.translateX(0.40);
+    this.vrPanel.root.translateZ(-0.8); 
+    this.vrPanel.root.translateX(0.4);
 
     // -- Handle molecule manipulation with SELECT (move + rotate) -------------------------
-    if (this.moleculeGrabbedBySelect && this.grabbingController && this.moleculeController?.group) {
+    if (
+      this.moleculeGrabbedBySelect &&
+      this.grabbingController &&
+      this.moleculeController?.group
+    ) {
       const currentControllerPosition = new THREE.Vector3();
-      currentControllerPosition.setFromMatrixPosition(this.grabbingController.matrixWorld);
-      
-      const positionDelta = currentControllerPosition.clone().sub(this.initialControllerPosition);
-      this.moleculeController.group.position.copy(this.initialMoleculePosition).add(positionDelta);
-      
+      currentControllerPosition.setFromMatrixPosition(
+        this.grabbingController.matrixWorld,
+      );
+
+      const positionDelta = currentControllerPosition
+        .clone()
+        .sub(this.initialControllerPosition);
+      this.moleculeController.group.position
+        .copy(this.initialMoleculePosition)
+        .add(positionDelta);
+
       // Rotate based on controller rotation
       const currentControllerQuaternion = new THREE.Quaternion();
-      currentControllerQuaternion.setFromRotationMatrix(this.grabbingController.matrixWorld);
-      
+      currentControllerQuaternion.setFromRotationMatrix(
+        this.grabbingController.matrixWorld,
+      );
+
       const rotationDelta = new THREE.Quaternion();
-      rotationDelta.copy(currentControllerQuaternion).multiply(this.initialControllerQuaternion.clone().invert());
-      
+      rotationDelta
+        .copy(currentControllerQuaternion)
+        .multiply(this.initialControllerQuaternion.clone().invert());
+
       const rotationEuler = new THREE.Euler().setFromQuaternion(rotationDelta);
       this.moleculeController.group.rotation.set(
         this.initialMoleculeRotation.x + rotationEuler.x,
         this.initialMoleculeRotation.y + rotationEuler.y,
-        this.initialMoleculeRotation.z + rotationEuler.z
+        this.initialMoleculeRotation.z + rotationEuler.z,
       );
     }
 
     // -- Handle panel manipulation with SELECT (move + rotate) -------------------------
-    if (this.panelGrabbedBySelect && this.grabbingController && this.vrPanel?.root) {
+    if (
+      this.panelGrabbedBySelect &&
+      this.grabbingController &&
+      this.vrPanel?.root
+    ) {
       const currentControllerPosition = new THREE.Vector3();
-      currentControllerPosition.setFromMatrixPosition(this.grabbingController.matrixWorld);
-      
-      const positionDelta = currentControllerPosition.clone().sub(this.initialControllerPosition);
-      this.vrPanel.root.position.copy(this.initialPanelPosition).add(positionDelta);
-      
+      currentControllerPosition.setFromMatrixPosition(
+        this.grabbingController.matrixWorld,
+      );
+
+      const positionDelta = currentControllerPosition
+        .clone()
+        .sub(this.initialControllerPosition);
+      this.vrPanel.root.position
+        .copy(this.initialPanelPosition)
+        .add(positionDelta);
+
       // Rotate based on controller rotation
       const currentControllerQuaternion = new THREE.Quaternion();
-      currentControllerQuaternion.setFromRotationMatrix(this.grabbingController.matrixWorld);
-      
+      currentControllerQuaternion.setFromRotationMatrix(
+        this.grabbingController.matrixWorld,
+      );
+
       const rotationDelta = new THREE.Quaternion();
-      rotationDelta.copy(currentControllerQuaternion).multiply(this.initialControllerQuaternion.clone().invert());
-      
+      rotationDelta
+        .copy(currentControllerQuaternion)
+        .multiply(this.initialControllerQuaternion.clone().invert());
+
       const rotationEuler = new THREE.Euler().setFromQuaternion(rotationDelta);
       this.vrPanel.root.rotation.set(
         this.initialPanelRotation.x + rotationEuler.x,
         this.initialPanelRotation.y + rotationEuler.y,
-        this.initialPanelRotation.z + rotationEuler.z
+        this.initialPanelRotation.z + rotationEuler.z,
       );
     }
 
     // -- Handle molecule scaling with SQUEEZE ------------------------------------------------
-    if (this.moleculeGrabbedByGrip && this.grabbingController && this.moleculeController?.group) {
+    if (
+      this.moleculeGrabbedByGrip &&
+      this.grabbingController &&
+      this.moleculeController?.group
+    ) {
       const currentControllerPosition = new THREE.Vector3();
-      currentControllerPosition.setFromMatrixPosition(this.grabbingController.matrixWorld);
-      const currentDistance = currentControllerPosition.distanceTo(this.moleculeController.group.position);
-      const scaleFactor = currentDistance / this.initialControllerDistance;
-      const newScale = Math.max(0.1, Math.min(10, this.initialMoleculeScale * scaleFactor));
+      currentControllerPosition.setFromMatrixPosition(
+        this.grabbingController.matrixWorld,
+      );
+      const currentDistance = currentControllerPosition.distanceTo(
+        this.moleculeController.group.position,
+      );
+      const scaleFactor = ( currentDistance / this.initialControllerDistance ) * 5;
+      const newScale = Math.max(
+        0.1,
+        Math.min(10, this.initialMoleculeScale * scaleFactor),
+      );
       this.moleculeController.group.scale.setScalar(newScale);
     }
 
     // -- Update ray visuals for all controllers ---------------------------------------------
     const interactableObjects: THREE.Object3D[] = [];
-    
+
     if (this.moleculeController?.group) {
       interactableObjects.push(this.moleculeController.group);
     }
-    
+
     if (this.vrPanel?.root.visible) {
       this.vrPanel.root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
@@ -560,12 +659,19 @@ export class World {
 
     controllers.forEach((controller, index) => {
       this.tempMatrix.identity().extractRotation(controller.matrixWorld);
-      this.controllerRaycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
-      this.controllerRaycaster.ray.direction.set(0, 0, -1).applyMatrix4(this.tempMatrix);
+      this.controllerRaycaster.ray.origin.setFromMatrixPosition(
+        controller.matrixWorld,
+      );
+      this.controllerRaycaster.ray.direction
+        .set(0, 0, -1)
+        .applyMatrix4(this.tempMatrix);
 
       const ray = index === 0 ? this.rayLeft : this.rayRight;
       if (ray) {
-        const intersections = this.controllerRaycaster.intersectObjects(interactableObjects, true);
+        const intersections = this.controllerRaycaster.intersectObjects(
+          interactableObjects,
+          true,
+        );
         this.updateRayVisuals(ray, intersections);
       }
     });
@@ -604,7 +710,9 @@ export class World {
         const hitObj = intersects[0].object;
         for (const item of this.vrPanel.interactables) {
           let found = false;
-          item.block.traverse((obj) => { if (obj === hitObj) found = true; });
+          item.block.traverse((obj) => {
+            if (obj === hitObj) found = true;
+          });
           if (found) {
             (item.block as any).setState?.("hovered");
             break;
@@ -634,7 +742,7 @@ export class World {
   }
 
   start(): void {
-    console.log('[World] Starting render loop');
+    console.log("[World] Starting render loop");
     this.loop.start();
     console.log(this.scene.children);
   }
