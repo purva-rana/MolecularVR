@@ -145,6 +145,7 @@ export class MolecularUIPanel {
   /* ─────────────────────────────────────────────────────────────── */
 
   build(): void {
+    console.log("[UI] Building MolecularUIPanel...");
     this.addHeader("MolecularVR");
     this.addDivider();
 
@@ -256,6 +257,10 @@ export class MolecularUIPanel {
 
     this.addDivider();
     this.addAtomInfoSection();
+    console.log(
+      "[UI] Panel build complete. Interactables:",
+      this.interactables.length,
+    );
   }
 
   /* ─────────────────────────────────────────────────────────────── */

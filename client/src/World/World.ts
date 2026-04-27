@@ -126,10 +126,6 @@ export class World {
     const topologyBlob = await topologyResponse.blob();
     const topologyFile = new File([topologyBlob], "abeta_10ns.gro");
 
-    // const trajectoryResponse = await fetch("abeta_10ns.xtc");
-    // const trajectoryBlob = await trajectoryResponse.blob();
-    // const trajectoryFile = new File([trajectoryBlob], "abeta_10ns.xtc");
-
     // Load trajectory
     await this.moleculeController.loadFromFile(topologyFile); // topology only
     await this.moleculeController.loadTrajectoryFromJSON("trajectory.json");
@@ -594,7 +590,7 @@ export class World {
         .sub(this.initialControllerPosition);
       this.moleculeController.group.position
         .copy(this.initialMoleculePosition)
-        .add(positionDelta);
+        .add(positionDelta.multiplyScalar(10)); // amplify movement for better VR feel  
 
       // Rotate based on controller rotation
       const currentControllerQuaternion = new THREE.Quaternion();
@@ -631,7 +627,7 @@ export class World {
         .sub(this.initialControllerPosition);
       this.vrPanel.root.position
         .copy(this.initialPanelPosition)
-        .add(positionDelta);
+        .add(positionDelta.multiplyScalar(5)); // amplify movement for better VR feel
 
       // Rotate based on controller rotation
       const currentControllerQuaternion = new THREE.Quaternion();
