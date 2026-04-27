@@ -1,0 +1,205 @@
+import { Router, type Request, type Response } from "express";
+import path from "path";
+import { decode } from "@msgpack/msgpack";
+import {
+  upsertSession,
+  getSession,
+  getTrajectoryData,
+  getTrajectoryMeta,
+} from "../db/database.js";
+import {
+  parseTrajectoryAsync,
+  SUPPORTED_TRAJECTORY_FORMATS,
+  SUPPORTED_TOPOLOGY_FORMATS,
+} from "../services/trajectoryParser.js";
+import { upload, UPLOAD_DIR } from "../services/uploadMiddleware.js";
+import type {
+  SessionStatusResponse,
+  InitSessionResponse,
+  TrajectoryDataResponse,
+} from "../../../shared/types.js";
+
+export const apiRouter = Router();
+
+// -- POST /api/sessions/init -------------------------------------------------------
+// Client sends { sessionId, topologyName, trajectoryName? } before uploading files.
+// Creates the session row if it doesn't exist (idempotent).
+apiRouter.post("/sessions/init", (req: Request, res: Response) => {
+  const { sessionId, topologyName, trajectoryName } = req.body as {
+    sessionId: string;
+    topologyName: string;
+    trajectoryName?: string;
+  };
+
+  if (!sessionId || !topologyName) {
+    res.status(400).json({ error: "sessionId and topologyName are required" });
+    return;
+  }
+
+  upsertSession(sessionId, topologyName, trajectoryName ?? null);
+
+  const session = getSession(sessionId)!;
+  const meta = getTrajectoryMeta(sessionId);
+
+  const response: InitSessionResponse = {
+    sessionId,
+    trajectoryStatus: session.trajectory_status,
+    atomCount: meta?.atom_count ?? null,
+    frameCount: meta?.frame_count ?? null,
+  };
+
+  res.json(response);
+});
+
+// -- GET /api/status/:sessionId ----------------------------------------------------
+apiRouter.get("/status/:sessionId", (req: Request, res: Response) => {
+  const session = getSession(req.params.sessionId);
+
+  if (!session) {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+
+  const meta = getTrajectoryMeta(req.params.sessionId);
+
+  const response: SessionStatusResponse = {
+    sessionId: session.id,
+    trajectoryStatus: session.trajectory_status,
+    atomCount: meta?.atom_count ?? null,
+    frameCount: meta?.frame_count ?? null,
+    errorMessage: session.error_message,
+  };
+
+  res.json(response);
+});
+
+// -- POST /api/upload --------------------------------------------------------------
+// Accepts multipart/form-data with fields: sessionId, topology, trajectory?
+// Attaches sessionId to req before multer so the filename storage callback can use it.
+apiRouter.post(
+  "/upload",
+  (req: Request, _res: Response, next) => {
+    // Multer reads body after this, so we get sessionId from query
+    (req as any).sessionId = req.query.sessionId as string;
+    next();
+  },
+  upload.fields([
+    { name: "topology", maxCount: 1 },
+    { name: "trajectory", maxCount: 1 },
+  ]),
+  (req: Request, res: Response) => {
+    const { sessionId } = req.query as { sessionId: string };
+
+    if (!sessionId) {
+      res.status(400).json({ error: "sessionId query param required" });
+      return;
+    }
+
+    const session = getSession(sessionId);
+    if (!session) {
+      res
+        .status(404)
+        .json({ error: "Session not found. Call /api/sessions/init first." });
+      return;
+    }
+
+    const files = req.files as
+      | { topology?: Express.Multer.File[]; trajectory?: Express.Multer.File[] }
+      | undefined;
+
+    const topologyFile = files?.topology?.[0];
+    const trajectoryFile = files?.trajectory?.[0];
+
+    if (!topologyFile) {
+      res.status(400).json({ error: "topology file is required" });
+      return;
+    }
+
+    // Validate extensions
+    const topologyExt = path.extname(topologyFile.originalname).toLowerCase();
+    if (!SUPPORTED_TOPOLOGY_FORMATS.includes(topologyExt)) {
+      res.status(400).json({
+        error: `Unsupported topology format: ${topologyExt}. Supported: ${SUPPORTED_TOPOLOGY_FORMATS.join(", ")}`,
+      });
+      return;
+    }
+
+    if (trajectoryFile) {
+      const trajectoryExt = path
+        .extname(trajectoryFile.originalname)
+        .toLowerCase();
+      if (!SUPPORTED_TRAJECTORY_FORMATS.includes(trajectoryExt)) {
+        res.status(400).json({
+          error: `Unsupported trajectory format: ${trajectoryExt}. Supported: ${SUPPORTED_TRAJECTORY_FORMATS.join(", ")}`,
+        });
+        return;
+      }
+
+      // Check if already parsed (same session = same files hash, skip re-parse)
+      if (
+        session.trajectory_status === "done" ||
+        session.trajectory_status === "parsing"
+      ) {
+        res.json({
+          status: session.trajectory_status,
+          message: "Already processed",
+        });
+        return;
+      }
+
+      // Kick off async parse
+      parseTrajectoryAsync(sessionId, topologyFile.path, trajectoryFile.path);
+    }
+
+    res.json({
+      status: "ok",
+      hasTrajectory: !!trajectoryFile,
+      trajectoryStatus: trajectoryFile ? "parsing" : "pending",
+    });
+  },
+);
+
+// -- GET /api/trajectory/:sessionId ------------------------------------------------
+// Returns parsed trajectory as JSON with base64-encoded frames.
+// Each frame is a Base64 string of a Float32Array buffer.
+apiRouter.get("/trajectory/:sessionId", (req: Request, res: Response) => {
+  const session = getSession(req.params.sessionId);
+
+  if (!session) {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+
+  if (session.trajectory_status !== "done") {
+    res.status(202).json({
+      error: "Trajectory not ready",
+      status: session.trajectory_status,
+    });
+    return;
+  }
+
+  const data = getTrajectoryData(req.params.sessionId);
+  if (!data) {
+    res
+      .status(500)
+      .json({ error: "Trajectory data missing despite done status" });
+    return;
+  }
+
+  // Decode MessagePack blob → array of flat float arrays
+  const decodedFrames = decode(data.frames_blob) as number[][];
+
+  // Convert each frame to base64-encoded Float32Array for compact wire transfer
+  const base64Frames = decodedFrames.map((flatCoords) => {
+    const floatArray = new Float32Array(flatCoords);
+    return Buffer.from(floatArray.buffer).toString("base64");
+  });
+
+  const response: TrajectoryDataResponse = {
+    atomCount: data.atom_count,
+    frameCount: data.frame_count,
+    frames: base64Frames,
+  };
+
+  res.json(response);
+});

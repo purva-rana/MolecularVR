@@ -5,6 +5,7 @@ import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
 import type { Atom, Bond } from "../molstar/molstarUtils";
 import { TrajectoryPlayer } from "./TrajectoryPlayer";
+import type { TrajectoryFrame } from "./TrajectoryPlayer";
 import { atomsToFloat32 } from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
 
@@ -69,6 +70,17 @@ export class MoleculeController {
     this.trajectoryPlayer.loadFrames(frames);
 
     console.log(`[MoleculeController] Loaded ${frames.length} frames`);
+  }
+
+  // Load pre-decoded TrajectoryFrames directly (from SessionManager.fetchTrajectoryFrames).
+  loadTrajectoryFromFrames(frames: TrajectoryFrame[]): void {
+    this.trajectoryPlayer = new TrajectoryPlayer(
+      this.atomRenderer,
+      this.bondRenderer,
+      this.centroid
+    );
+    this.trajectoryPlayer.loadFrames(frames);
+    console.log(`[MoleculeController] Loaded ${frames.length} frames from server`);
   }
 
   // async loadTrajectory(topologyFile: File, trajectoryFile: File) {

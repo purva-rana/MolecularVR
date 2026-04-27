@@ -116,40 +116,67 @@ export class UISystem {
       });
 
     // // -- Trajectory placeholder --------------------------------------------------
-    // const traj = this.pane.addFolder({ title: "Trajectory", expanded: false });
-    // traj.addButton({ title: "⏮  Start" });
-    // traj.addButton({ title: "▶  Play" });
-    // traj.addButton({ title: "⏭  End" });
 
+    // if (this.trajectoryPlayer) {
+    //   const trajFolder = this.pane.addFolder({ title: "Trajectory" });
+
+    //   const params = {
+    //     play: () => this.trajectoryPlayer?.play(),
+    //     pause: () => this.trajectoryPlayer?.pause(),
+    //     stop: () => this.trajectoryPlayer?.stop(),
+    //     speed: 1.0,
+    //     frame: 0,
+    //   };
+
+    //   trajFolder.addButton({ title: "Start" }).on("click", params.play);
+    //   trajFolder.addButton({ title: "Pause/Resume" }).on("click", params.pause);
+    //   trajFolder.addButton({ title: "End" }).on("click", params.stop);
+
+    //   trajFolder.addBinding(params, "speed", { min: 0.1, max: 5, step: 0.1 })
+    //     .on("change", (ev: { value: number; }) => {
+    //       this.trajectoryPlayer?.setSpeed(ev.value);
+    //     });
+
+    //   trajFolder.addBinding(params, "frame", {
+    //     min: 0,
+    //     max: this.trajectoryPlayer.getFrameCount() - 1,
+    //     step: 1,
+    //   }).on("change", (ev: { value: number; }) => {
+    //     this.trajectoryPlayer?.setFrame(ev.value);
+    //   });
+    // }
     if (this.trajectoryPlayer) {
-      const trajFolder = this.pane.addFolder({ title: "Trajectory" });
-
-      const params = {
-        play: () => this.trajectoryPlayer?.play(),
-        pause: () => this.trajectoryPlayer?.pause(),
-        stop: () => this.trajectoryPlayer?.stop(),
-        speed: 1.0,
-        frame: 0,
-      };
-
-      trajFolder.addButton({ title: "Start" }).on("click", params.play);
-      trajFolder.addButton({ title: "Pause/Resume" }).on("click", params.pause);
-      trajFolder.addButton({ title: "End" }).on("click", params.stop);
-
-      trajFolder.addBinding(params, "speed", { min: 0.1, max: 5, step: 0.1 })
-        .on("change", (ev: { value: number; }) => {
-          this.trajectoryPlayer?.setSpeed(ev.value);
-        });
-
-      trajFolder.addBinding(params, "frame", {
-        min: 0,
-        max: this.trajectoryPlayer.getFrameCount() - 1,
-        step: 1,
-      }).on("change", (ev: { value: number; }) => {
-        this.trajectoryPlayer?.setFrame(ev.value);
-      });
+      this.activateTrajectoryControls(this.trajectoryPlayer);
     }
+  }
 
+  // Call this once the trajectory has been fetched and loaded.
+  // Adds the Trajectory folder to the Tweakpane if it isn't already there.
+  activateTrajectoryControls(player: TrajectoryPlayer): void {
+    this.trajectoryPlayer = player;
+
+    const trajFolder = this.pane.addFolder({ title: "Trajectory" });
+
+    const params = {
+      speed: 1.0,
+      frame: 0,
+    };
+
+    trajFolder.addButton({ title: "Play" }).on("click", () => player.play());
+    trajFolder.addButton({ title: "Pause" }).on("click", () => player.pause());
+    trajFolder.addButton({ title: "Stop" }).on("click", () => player.stop());
+
+    trajFolder
+      .addBinding(params, "speed", { min: 0.1, max: 5, step: 0.1 })
+      .on("change", (ev: { value: number }) => player.setSpeed(ev.value));
+
+    trajFolder
+      .addBinding(params, "frame", {
+        min: 0,
+        max: player.getFrameCount() - 1,
+        step: 1,
+      })
+      .on("change", (ev: { value: number }) => player.setFrame(ev.value));
   }
 
   updateInfoPanel(index: number | null, atoms: Atom[]): void {
