@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import path from "path";
 import { fileURLToPath } from "url";
-import type { TrajectoryStatus } from "../../../shared/types.js";
+import type { TrajectoryStatus } from "../shared/types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = path.join(__dirname, "../../molecular_vr.db");
@@ -16,6 +16,17 @@ export function getDb(): Database.Database {
     initSchema(db);
   }
   return db;
+}
+
+export function claimParsingSlot(sessionId: string): boolean {
+  const result = getDb()
+    .prepare(
+      `UPDATE sessions
+       SET trajectory_status = 'parsing'
+       WHERE id = ? AND trajectory_status = 'pending'`
+    )
+    .run(sessionId);
+  return result.changes === 1; // true = this caller won the race
 }
 
 function initSchema(db: Database.Database): void {

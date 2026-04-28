@@ -3,10 +3,12 @@ import { encode } from "@msgpack/msgpack";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
+  claimParsingSlot,
   setTrajectoryStatus,
   saveTrajectoryData,
   getSession,
 } from "../db/database.js";
+import fs from "fs/promises";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON_SCRIPT = path.join(__dirname, "../../parse_trajectory.py");
@@ -50,10 +52,18 @@ async function _parse(
   topologyPath: string,
   trajectoryPath: string,
 ): Promise<void> {
+  const claimed = claimParsingSlot(sessionId);
+  if (!claimed){
+    //cleanup redundant files from duplicate request
+    await Promise.all([
+      fs.unlink(topologyPath).catch(() => {}),
+      fs.unlink(trajectoryPath).catch(() => {}),
+    ]);
+    return; // another process already owns this parse
+  } 
+
   const session = getSession(sessionId);
   if (!session) return;
-
-  setTrajectoryStatus(sessionId, "parsing");
 
   try {
     const result = await runPythonParser(topologyPath, trajectoryPath);
@@ -68,6 +78,11 @@ async function _parse(
       result.frames.length,
       encodedBlob,
     );
+
+    await Promise.all([
+      fs.unlink(topologyPath).catch(() => {}),
+      fs.unlink(trajectoryPath).catch(() => {}),
+    ]);
 
     setTrajectoryStatus(sessionId, "done");
     console.log(

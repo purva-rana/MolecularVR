@@ -12,14 +12,20 @@ import {
   SUPPORTED_TRAJECTORY_FORMATS,
   SUPPORTED_TOPOLOGY_FORMATS,
 } from "../services/trajectoryParser.js";
-import { upload, UPLOAD_DIR } from "../services/uploadMiddleware.js";
+import { upload } from "../services/uploadMiddleware.js";
 import type {
   SessionStatusResponse,
   InitSessionResponse,
   TrajectoryDataResponse,
-} from "../../../shared/types.js";
+} from "../shared/types.js";
 
 export const apiRouter = Router();
+
+const SESSION_ID_REGEX = /^[a-f0-9]{64}$/;
+
+function isValidSessionId(id: string): boolean {
+  return SESSION_ID_REGEX.test(id);
+}
 
 // -- POST /api/sessions/init -------------------------------------------------------
 // Client sends { sessionId, topologyName, trajectoryName? } before uploading files.
@@ -33,6 +39,11 @@ apiRouter.post("/sessions/init", (req: Request, res: Response) => {
 
   if (!sessionId || !topologyName) {
     res.status(400).json({ error: "sessionId and topologyName are required" });
+    return;
+  }
+
+  if (!isValidSessionId(sessionId)) {
+    res.status(400).json({ error: "Invalid sessionId format" });
     return;
   }
 
@@ -92,6 +103,11 @@ apiRouter.post(
 
     if (!sessionId) {
       res.status(400).json({ error: "sessionId query param required" });
+      return;
+    }
+
+    if (!isValidSessionId(sessionId)) {
+      res.status(400).json({ error: "Invalid sessionId format" });
       return;
     }
 

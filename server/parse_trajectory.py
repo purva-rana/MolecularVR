@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3 
 """
 parse_trajectory.py <topology_path> <trajectory_path>
 
@@ -17,7 +17,15 @@ Output JSON schema:
 
 import sys
 import json
+import warnings
 import numpy as np
+
+warnings.filterwarnings("ignore") #supress warnings to stderr or silence
+
+# Redirect any stray stdout from imports to stderr before the json.dump
+import io
+_real_stdout = sys.stdout
+sys.stdout = sys.stderr  # redirect during imports / universe loading
 
 
 def main():
@@ -54,6 +62,7 @@ def main():
         "frames": frames,
     }
 
+    sys.stdout = _real_stdout  # restore before writing JSON
     # Single json.dump to stdout — server reads this
     json.dump(output, sys.stdout)
 
