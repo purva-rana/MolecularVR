@@ -77,6 +77,8 @@ async function _parse(
       result.atomCount,
       result.frames.length,
       encodedBlob,
+      result.secondaryStructure,
+      result.caIndices,
     );
 
     await Promise.all([
@@ -98,6 +100,8 @@ async function _parse(
 interface ParseResult {
   atomCount: number;
   frames: number[][]; // frames[i] = flat float array [x,y,z, x,y,z, ...]
+  secondaryStructure: string[] | null;
+  caIndices: number[];
 }
 
 function runPythonParser(

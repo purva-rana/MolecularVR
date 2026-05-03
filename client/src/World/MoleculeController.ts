@@ -3,11 +3,15 @@ import { MolstarParser } from "../molstar/molstarParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
+import { CartoonRenderer } from "../renderer/CartoonRenderer";
 import type { Atom, Bond } from "../molstar/molstarUtils";
 import { TrajectoryPlayer } from "./TrajectoryPlayer";
 import type { TrajectoryFrame } from "./TrajectoryPlayer";
 import { atomsToFloat32 } from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
+import type { SecondaryStructureCode } from "../../../shared/types.js";
+
+export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 
 export class MoleculeController {
   private scene: THREE.Scene;
@@ -15,13 +19,17 @@ export class MoleculeController {
 
   private atoms: Atom[] = [];
   private bonds: Bond[] = [];
+  private ssPerResidue: SecondaryStructureCode[] | null = null;
 
   private atomRenderer!: AtomRenderer;
   private bondRenderer!: BondRenderer;
+  private cartoonRenderer: CartoonRenderer | null = null;
+
   private trajectoryPlayer!: TrajectoryPlayer;
 
   private selectedAtom: number | null = null;
   private scheme: Record<string, number> = CPK_COLORS;
+  private currentRepresentation: RepresentationMode = "spacefill";
 
   public group = new THREE.Group();
   public centroid = new THREE.Vector3();
@@ -31,14 +39,14 @@ export class MoleculeController {
     this.scene.add(this.group);
   }
 
-  async loadFromFile(file: File) {
+  async loadFromFile(file: File): Promise<void> {
     const result = await this.parser.parseFile(file);
 
     this.atoms = result.atoms;
     this.bonds = result.bonds;
 
     const positions = atomsToFloat32(this.atoms);
-    const elements = this.atoms.map((a) => a.element);
+    const elements = this.atoms.map(a => a.element);
 
     this.atomRenderer = new AtomRenderer(positions, elements);
     this.bondRenderer = new BondRenderer(this.atoms, this.bonds);
@@ -52,7 +60,40 @@ export class MoleculeController {
     this.setColorScheme("cpk");
   }
 
-  async loadTrajectoryFromJSON(url: string) {
+  /**
+   * Called once secondary structure arrives from the server.
+   * Builds CartoonRenderer and adds it to the scene group.
+   * Unlocks the cartoon representation button.
+   */
+  loadSecondaryStructure(ssPerResidue: SecondaryStructureCode[]): void {
+    this.ssPerResidue = ssPerResidue;
+    this.buildCartoonRenderer();
+    console.log(
+      `[MoleculeController] Secondary structure loaded (${ssPerResidue.length} residues)`,
+    );
+  }
+
+  private buildCartoonRenderer(): void {
+    if (!this.ssPerResidue || this.atoms.length === 0) return;
+
+    // Dispose previous if switching from existing trajectory frame
+    if (this.cartoonRenderer) {
+      this.group.remove(this.cartoonRenderer.mesh);
+      this.cartoonRenderer.dispose();
+    }
+
+    this.cartoonRenderer = new CartoonRenderer(this.atoms, this.ssPerResidue);
+    this.group.add(this.cartoonRenderer.mesh);
+
+    // Respect current representation visibility immediately
+    this.applyRepresentationVisibility(this.currentRepresentation);
+  }
+
+  hasSecondaryStructure(): boolean {
+    return this.ssPerResidue !== null && this.ssPerResidue.length > 0;
+  }
+
+  async loadTrajectoryFromJSON(url: string): Promise<void> {
     const res = await fetch(url);
     const data = await res.json();
 
@@ -64,11 +105,11 @@ export class MoleculeController {
     this.trajectoryPlayer = new TrajectoryPlayer(
       this.atomRenderer,
       this.bondRenderer,
-      this.centroid
+      this.cartoonRenderer,
+      this.centroid,
     );
 
     this.trajectoryPlayer.loadFrames(frames);
-
     console.log(`[MoleculeController] Loaded ${frames.length} frames`);
   }
 
@@ -77,72 +118,74 @@ export class MoleculeController {
     this.trajectoryPlayer = new TrajectoryPlayer(
       this.atomRenderer,
       this.bondRenderer,
-      this.centroid
+      this.cartoonRenderer,
+      this.centroid,
     );
     this.trajectoryPlayer.loadFrames(frames);
-    console.log(`[MoleculeController] Loaded ${frames.length} frames from server`);
+    console.log(
+      `[MoleculeController] Loaded ${frames.length} frames from server`,
+    );
   }
 
-  // async loadTrajectory(topologyFile: File, trajectoryFile: File) {
-  //   const result = await this.parser.parseTrajectory(topologyFile, trajectoryFile);
-
-  //   this.atoms = result.atoms;
-  //   this.bonds = result.bonds;
-
-  //   const positions = atomsToFloat32(this.atoms);
-  //   const elements = this.atoms.map((a) => a.element);
-
-  //   this.atomRenderer = new AtomRenderer(positions, elements);
-  //   this.bondRenderer = new BondRenderer(this.atoms, this.bonds);
-
-  //   this.group.clear();
-  //   this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
-
-  //   this.centerMolecule(positions);
-
-  //   // Initialize trajectory player
-  //   this.trajectoryPlayer = new TrajectoryPlayer(
-  //     this.atomRenderer,
-  //     this.bondRenderer,
-  //     this.centroid
-  //   );
-  //   if (frames.length > 0) {
-  //     this.trajectoryPlayer.loadFrames(result.frames);
-  //   }
-  //   // this.trajectoryPlayer.loadFrames(result.frames);
-
-  //   this.setRepresentation("spacefill");
-  //   this.setColorScheme("cpk");
-
-  //   console.log(`[MoleculeController] Trajectory loaded with ${result.frames.length} frames`);
-  // }
-
-  private centerMolecule(positions: Float32Array) {
+  private centerMolecule(positions: Float32Array): void {
     const center = computeCentroid(positions);
     this.atomRenderer.mesh.position.sub(center);
     this.bondRenderer.mesh.position.sub(center);
+    // Cartoon renderer is built after centering so it uses pre-centered atoms
   }
 
-  getAtoms() { return this.atoms; }
+  getAtoms() {
+    return this.atoms;
+  }
 
-  getAtomRenderer() { return this.atomRenderer; }
+  getAtomRenderer() {
+    return this.atomRenderer;
+  }
 
-  getBondRenderer() { return this.bondRenderer; }
+  getBondRenderer() {
+    return this.bondRenderer;
+  }
 
-  getTrajectoryPlayer() { return this.trajectoryPlayer; }
+  getCartoonRenderer() {
+    return this.cartoonRenderer;
+  }
 
-  rotate(axis: "x" | "y" | "z", angle: number) {
+  getTrajectoryPlayer() {
+    return this.trajectoryPlayer;
+  }
+
+  rotate(axis: "x" | "y" | "z", angle: number): void {
     if (!this.group) return;
     this.group.rotation[axis] += angle;
   }
 
-  setRepresentation(mode: "spacefill" | "ball-stick") {
+  setRepresentation(mode: RepresentationMode): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
 
-    this.atomRenderer.mesh.visible = true;
-    this.bondRenderer.mesh.visible = mode === "ball-stick";
+    if (mode === "cartoon" && !this.cartoonRenderer) {
+      console.warn(
+        "[MoleculeController] Cartoon not available yet — SS not loaded",
+      );
+      return;
+    }
+    
+    this.currentRepresentation = mode;
+    this.applyRepresentationVisibility(mode);
+  }
 
-    this.atomRenderer.setScale(mode === "spacefill" ? 1.0 : 0.4);
+  private applyRepresentationVisibility(mode: RepresentationMode): void {
+    const showAtoms   = mode !== "cartoon";
+    const showBonds   = mode === "ball-stick";
+    const showCartoon = mode === "cartoon";
+
+    this.atomRenderer.mesh.visible = showAtoms;
+    this.bondRenderer.mesh.visible = showBonds;
+    if (this.cartoonRenderer) {
+      this.cartoonRenderer.mesh.visible = showCartoon;
+    }
+
+    if (mode === "spacefill")  this.atomRenderer.setScale(1.0);
+    if (mode === "ball-stick") this.atomRenderer.setScale(0.4);
   }
 
   setColorScheme(mode: "cpk" | "elemental" | "custom") {

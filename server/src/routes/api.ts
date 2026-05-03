@@ -17,6 +17,7 @@ import type {
   SessionStatusResponse,
   InitSessionResponse,
   TrajectoryDataResponse,
+  SecondaryStructureCode,
 } from "../shared/types.js";
 
 export const apiRouter = Router();
@@ -211,10 +212,18 @@ apiRouter.get("/trajectory/:sessionId", (req: Request, res: Response) => {
     return Buffer.from(floatArray.buffer).toString("base64");
   });
 
+  const secondaryStructure = data.secondary_structure
+    ? (JSON.parse(data.secondary_structure) as SecondaryStructureCode[])
+    : null;
+
+  const caIndices = JSON.parse(data.ca_indices) as number[];
+
   const response: TrajectoryDataResponse = {
     atomCount: data.atom_count,
     frameCount: data.frame_count,
     frames: base64Frames,
+    secondaryStructure,
+    caIndices,
   };
 
   res.json(response);

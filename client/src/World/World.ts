@@ -292,7 +292,13 @@ export class World {
         console.log(`[World] Trajectory status: ${status.trajectoryStatus}`);
       });
 
-      const frames = await this.sessionManager.fetchTrajectoryFrames(sessionId);
+      const { frames, secondaryStructure } = await this.sessionManager.fetchTrajectoryFrames(sessionId);
+
+      // Load SS into cartoon renderer before frames so TrajectoryPlayer can reference it
+      if (secondaryStructure && secondaryStructure.length > 0) {
+        this.moleculeController.loadSecondaryStructure(secondaryStructure);
+      }
+
       this.moleculeController.loadTrajectoryFromFrames(frames);
 
       const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();

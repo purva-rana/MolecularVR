@@ -83,13 +83,13 @@ export class UISystem {
 
     const representation = this.pane.addFolder({ title: "Representation" });
 
-    const reprState = { mode: "spacefill" as "spacefill" | "ball-stick" };
+    const reprState = { mode: "spacefill" as "spacefill" | "ball-stick" | "cartoon"};
     representation
       .addBinding(reprState, "mode", {
         label: "Style",
-        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick" },
+        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick", Cartoon: "cartoon" },
       })
-      .on("change", (ev: { value: "spacefill" | "ball-stick" }) => {
+      .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon"}) => {
         this.moleculeController.setRepresentation(ev.value);
       });
 

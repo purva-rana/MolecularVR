@@ -163,6 +163,10 @@ export class MolecularUIPanel {
           label: "Ball+stick",
           onSelect: () => this.controller.setRepresentation("ball-stick"),
         },
+        {
+          label: "Cartoon",
+          onSelect: () => this.controller.setRepresentation("cartoon"),
+        }
       ],
       0,
     );

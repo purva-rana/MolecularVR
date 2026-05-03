@@ -1,5 +1,6 @@
 import type { AtomRenderer } from "../renderer/AtomRenderer";
 import type { BondRenderer } from "../renderer/BondRenderer";
+import type { CartoonRenderer } from "../renderer/CartoonRenderer";
 import * as THREE from "three";
 
 export type TrajectoryFrame = {
@@ -16,15 +17,18 @@ export class TrajectoryPlayer {
 
   private atomRenderer: AtomRenderer;
   private bondRenderer: BondRenderer;
+  private cartoonRenderer: CartoonRenderer | null;
   private centroid: THREE.Vector3;
 
   constructor(
     atomRenderer: AtomRenderer,
     bondRenderer: BondRenderer,
+    cartoonRenderer: CartoonRenderer | null,
     centroid: THREE.Vector3
   ) {
     this.atomRenderer = atomRenderer;
     this.bondRenderer = bondRenderer;
+    this.cartoonRenderer = cartoonRenderer;
     this.centroid = centroid;
   }
 
@@ -74,8 +78,7 @@ export class TrajectoryPlayer {
     this.lastUpdateTime = now;
 
     // Advance frame based on playback speed
-    const frameAdvance = this.playbackSpeed * deltaTime * 30; // ~30 fps target
-    this.currentFrameIndex += frameAdvance;
+    this.currentFrameIndex += this.playbackSpeed * deltaTime * 30; // ~30 fps target
 
     // Loop back to start
     if (this.currentFrameIndex >= this.frames.length) {
@@ -114,5 +117,10 @@ export class TrajectoryPlayer {
 
     // Update bond positions (bonds connect atoms, so their geometry updates with atoms)
     this.bondRenderer.updatePositions(positions, this.centroid);
+
+    // Update cartoon ribbon if active and visible
+    if (this.cartoonRenderer?.mesh.visible) {
+      this.cartoonRenderer.updatePositions(positions, this.centroid);
+    }
   }
 }

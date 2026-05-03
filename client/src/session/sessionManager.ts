@@ -2,6 +2,7 @@ import type {
   InitSessionResponse,
   SessionStatusResponse,
   TrajectoryDataResponse,
+  SecondaryStructureCode,
 } from "../../../shared/types.js";
 import type { TrajectoryFrame } from "../World/TrajectoryPlayer";
 
@@ -16,7 +17,7 @@ export class SessionManager {
   // Same files on any device → same ID → hits cached parse result.
   async computeSessionId(
     topologyFile: File,
-    trajectoryFile: File | null
+    trajectoryFile: File | null,
   ): Promise<string> {
     const parts = [
       topologyFile.name,
@@ -28,14 +29,14 @@ export class SessionManager {
       parts.push(
         trajectoryFile.name,
         String(trajectoryFile.size),
-        String(trajectoryFile.lastModified)
+        String(trajectoryFile.lastModified),
       );
     }
 
     const raw = parts.join("|");
     const hashBuffer = await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(raw)
+      new TextEncoder().encode(raw),
     );
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -57,7 +58,7 @@ export class SessionManager {
 
   // Check server for existing session status (used on refresh).
   async checkExistingSession(
-    sessionId: string
+    sessionId: string,
   ): Promise<SessionStatusResponse | null> {
     try {
       const res = await fetch(`${SERVER_BASE}/api/status/${sessionId}`);
@@ -72,7 +73,7 @@ export class SessionManager {
   async initSession(
     sessionId: string,
     topologyFile: File,
-    trajectoryFile: File | null
+    trajectoryFile: File | null,
   ): Promise<InitSessionResponse> {
     const res = await fetch(`${SERVER_BASE}/api/sessions/init`, {
       method: "POST",
@@ -92,7 +93,7 @@ export class SessionManager {
   async uploadFiles(
     sessionId: string,
     topologyFile: File,
-    trajectoryFile: File | null
+    trajectoryFile: File | null,
   ): Promise<void> {
     const formData = new FormData();
     formData.append("topology", topologyFile);
@@ -105,13 +106,14 @@ export class SessionManager {
       {
         method: "POST",
         body: formData,
-      }
+      },
     );
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(
-        (body as { error?: string }).error ?? `Upload failed: ${res.statusText}`
+        (body as { error?: string }).error ??
+          `Upload failed: ${res.statusText}`,
       );
     }
   }
@@ -120,7 +122,7 @@ export class SessionManager {
   async pollUntilDone(
     sessionId: string,
     onProgress: (status: SessionStatusResponse) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
   ): Promise<SessionStatusResponse> {
     return new Promise((resolve, reject) => {
       const poll = async () => {
@@ -139,8 +141,8 @@ export class SessionManager {
           } else if (status.trajectoryStatus === "error") {
             reject(
               new Error(
-                `Trajectory parsing failed: ${status.errorMessage ?? "unknown error"}`
-              )
+                `Trajectory parsing failed: ${status.errorMessage ?? "unknown error"}`,
+              ),
             );
           } else {
             setTimeout(poll, POLL_INTERVAL_MS);
@@ -155,15 +157,19 @@ export class SessionManager {
   }
 
   // Fetch parsed trajectory frames from server and convert to TrajectoryFrame[].
-  async fetchTrajectoryFrames(
-    sessionId: string
-  ): Promise<TrajectoryFrame[]> {
+  // Also returns secondary structure and CA indices if DSSP succeeded.
+  async fetchTrajectoryFrames(sessionId: string): Promise<{
+    frames: TrajectoryFrame[];
+    secondaryStructure: SecondaryStructureCode[] | null;
+    caIndices: number[];
+  }> {
     const res = await fetch(`${SERVER_BASE}/api/trajectory/${sessionId}`);
-    if (!res.ok) throw new Error(`Failed to fetch trajectory: ${res.statusText}`);
+    if (!res.ok)
+      throw new Error(`Failed to fetch trajectory: ${res.statusText}`);
 
     const data = (await res.json()) as TrajectoryDataResponse;
 
-    return data.frames.map((base64Frame, index) => {
+    const frames = data.frames.map((base64Frame, index) => {
       const binaryString = atob(base64Frame);
       const bytes = new Uint8Array(binaryString.length);
       for (let i = 0; i < binaryString.length; i++) {
@@ -174,5 +180,12 @@ export class SessionManager {
         coordinates: new Float32Array(bytes.buffer),
       };
     });
+
+    return {
+      frames,
+      secondaryStructure:
+        (data.secondaryStructure as SecondaryStructureCode[] | null) ?? null,
+      caIndices: data.caIndices ?? [],
+    };
   }
 }

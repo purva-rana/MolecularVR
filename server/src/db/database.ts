@@ -23,7 +23,7 @@ export function claimParsingSlot(sessionId: string): boolean {
     .prepare(
       `UPDATE sessions
        SET trajectory_status = 'parsing'
-       WHERE id = ? AND trajectory_status = 'pending'`
+       WHERE id = ? AND trajectory_status = 'pending'`,
     )
     .run(sessionId);
   return result.changes === 1; // true = this caller won the race
@@ -46,6 +46,10 @@ function initSchema(db: Database.Database): void {
       frame_count INTEGER NOT NULL,
       -- MessagePack blob: array of frames, each frame is array of float32 [x,y,z, x,y,z, ...]
       frames_blob BLOB    NOT NULL
+      -- JSON array of 'H'/'E'/'C' per residue from DSSP frame 0. NULL if unavailable.
+      secondary_structure  TEXT,
+      -- JSON array of CA atom indices (into the full atom array), protein only.
+      ca_indices           TEXT    NOT NULL DEFAULT '[]'
     );
   `);
 }
@@ -98,26 +102,43 @@ export function saveTrajectoryData(
   atomCount: number,
   frameCount: number,
   framesBlob: Buffer,
+  secondaryStructure: string[] | null,
+  caIndices: number[],
 ): void {
   getDb()
     .prepare(
-      `INSERT INTO trajectory_data (session_id, atom_count, frame_count, frames_blob)
-       VALUES (?, ?, ?, ?)
+      `INSERT INTO trajectory_data (session_id, atom_count, frame_count, frames_blob, secondary_structure, ca_indices)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET
          atom_count  = excluded.atom_count,
          frame_count = excluded.frame_count,
-         frames_blob = excluded.frames_blob`,
+         frames_blob = excluded.frames_blob,
+         secondary_structure = excluded.secondary_structure,
+         ca_indices          = excluded.ca_indices`,
     )
-    .run(sessionId, atomCount, frameCount, framesBlob);
+    .run(
+      sessionId,
+      atomCount,
+      frameCount,
+      framesBlob,
+      secondaryStructure ? JSON.stringify(secondaryStructure) : null,
+      JSON.stringify(caIndices),
+    );
 }
 
 export function getTrajectoryData(sessionId: string) {
   return getDb()
     .prepare(
-      `SELECT atom_count, frame_count, frames_blob FROM trajectory_data WHERE session_id = ?`,
+      `SELECT atom_count, frame_count, frames_blob, secondary_structure, ca_indices FROM trajectory_data WHERE session_id = ?`,
     )
     .get(sessionId) as
-    | { atom_count: number; frame_count: number; frames_blob: Buffer }
+    | {
+        atom_count: number;
+        frame_count: number;
+        frames_blob: Buffer;
+        secondary_structure: string | null;
+        ca_indices: string;
+      }
     | undefined;
 }
 

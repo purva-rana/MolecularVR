@@ -25,4 +25,10 @@ export interface TrajectoryDataResponse {
   frameCount: number;
   // Each frame is a base64-encoded float32 array (atomCount * 3 * 4 bytes)
   frames: string[];
+  // Secondary structure per residue from DSSP on frame 0. Null if unavailable (e.g. ligand-only).
+  secondaryStructure: SecondaryStructureCode[] | null;
+  // Atom indices (into the full atom array) of backbone CA atoms, protein only.
+  caIndices: number[];
 }
+
+export type SecondaryStructureCode = "H" | "E" | "C";
