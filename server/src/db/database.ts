@@ -45,7 +45,7 @@ function initSchema(db: Database.Database): void {
       atom_count  INTEGER NOT NULL,
       frame_count INTEGER NOT NULL,
       -- MessagePack blob: array of frames, each frame is array of float32 [x,y,z, x,y,z, ...]
-      frames_blob BLOB    NOT NULL
+      frames_blob BLOB    NOT NULL,
       -- JSON array of 'H'/'E'/'C' per residue from DSSP frame 0. NULL if unavailable.
       secondary_structure  TEXT,
       -- JSON array of CA atom indices (into the full atom array), protein only.

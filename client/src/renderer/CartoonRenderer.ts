@@ -431,7 +431,7 @@ export class CartoonRenderer {
       roughness: 0.6,
       metalness: 0.0,
       side: THREE.DoubleSide,
-      vertexColors: true,
+      // vertexColors: true,
     });
     this.mesh = new THREE.Mesh(geometry, material);
   }

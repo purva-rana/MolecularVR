@@ -60,6 +60,7 @@ def get_secondary_structure(universe):
             else:
                 normalized.append('C')
 
+        print(f"[parse_trajectory] DSSP secondary structure: {normalized}", file=sys.stderr)
         return normalized, ca_indices
 
     except Exception as e:
