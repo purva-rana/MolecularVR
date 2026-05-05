@@ -59,29 +59,29 @@ export class FileUploadOverlay {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      background: "rgba(10, 10, 10, 0.97)",
+      background: "rgba(10, 10, 10, 0.97)", //"rgba(141, 222, 202, 0.97)",
       zIndex: "9999",
       fontFamily: "system-ui, -apple-system, sans-serif",
     });
 
     overlay.innerHTML = `
       <div style="
-        width: 480px;
+        width: 600px;
         background: rgba(255,255,255,0.03);
         border: 1px solid rgba(255,255,255,0.08);
         border-radius: 16px;
         padding: 36px 40px;
         color: #fff;
       ">
-        <h2 style="margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.3px;">
+        <h2 style="margin: 0 0 16px; font-size: 32px; font-weight: 600; letter-spacing: 0px;">
           MolecularVR
         </h2>
-        <p style="margin: 0 0 28px; font-size: 13px; color: rgba(255,255,255,0.4);">
+        <p style="margin: 0 0 28px; font-size: 16px; color: rgba(255,255,255,0.4);">
           Load a topology file alone for static view, or pair it with a trajectory for animation.
         </p>
 
         ${buildFileRow("topology-drop", "Topology", "Required", TOPOLOGY_EXTENSIONS)}
-        <div style="height: 12px;"></div>
+        <div style="height: 24px;"></div>
         ${buildFileRow("trajectory-drop", "Trajectory", "Optional", TRAJECTORY_EXTENSIONS)}
 
         <div id="upload-error" style="
@@ -99,7 +99,7 @@ export class FileUploadOverlay {
           border: 1px solid rgba(78, 203, 160, 0.3);
           border-radius: 8px;
           color: #4ecba0;
-          font-size: 14px;
+          font-size: 16px;
           font-weight: 500;
           cursor: pointer;
           transition: background 0.15s;
@@ -230,17 +230,17 @@ function buildFileRow(
       user-select: none;
     ">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-        <span style="font-size: 13px; font-weight: 500; color: rgba(255,255,255,0.85);">${label}</span>
+        <span style="font-size: 18px; font-weight: 500; color: rgba(255,255,255,0.85);">${label}</span>
         <span style="
-          font-size: 10px; font-weight: 600; letter-spacing: 0.05em;
+          font-size: 12px; font-weight: 600; letter-spacing: 0.05em;
           padding: 2px 8px; border-radius: 20px;
           background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.35);
         ">${badge.toUpperCase()}</span>
       </div>
-      <div class="drop-label" style="font-size: 12px; color: rgba(255,255,255,0.3);">
+      <div class="drop-label" style="font-size: 16px; color: rgba(255,255,255,0.3);">
         Drop file or click to browse
       </div>
-      <div style="margin-top: 6px; font-size: 10px; color: rgba(255,255,255,0.18);">
+      <div style="margin-top: 6px; font-size: 12px; color: rgba(255,255,255,0.18);">
         ${extensions.join("  ")}
       </div>
       <input type="file" accept="${extensions.join(",")}" style="display:none" />
