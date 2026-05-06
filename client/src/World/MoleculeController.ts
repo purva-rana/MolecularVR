@@ -13,11 +13,19 @@ import type { SecondaryStructureCode } from "../../../shared/types.js";
 
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 
+/*
+MoleculeController is responsible for:
+- Loading and parsing molecular data (atoms, bonds, secondary structure).
+- Managing renderers for different representations (AtomRenderer, BondRenderer, CartoonRenderer).
+- Handling trajectory playback via TrajectoryPlayer.
+- Managing user interactions like atom selection and representation switching.
+*/
 export class MoleculeController {
   private scene: THREE.Scene;
   private parser = new MolstarParser();
 
   private atoms: Atom[] = [];
+  private centeredAtoms: Atom[] = []; // atoms with centroid subtracted - used for cartoon geometry
   private bonds: Bond[] = [];
   private ssPerResidue: SecondaryStructureCode[] | null = null;
 
@@ -69,12 +77,12 @@ export class MoleculeController {
     this.ssPerResidue = ssPerResidue;
     this.buildCartoonRenderer();
     console.log(
-      `[MoleculeController] Secondary structure loaded (${ssPerResidue.length} residues)`,
+      `[MoleculeController] Secondary structure loaded (${ssPerResidue.length} residues)`
     );
   }
 
   private buildCartoonRenderer(): void {
-    if (!this.ssPerResidue || this.atoms.length === 0) return;
+    if (!this.ssPerResidue || this.centeredAtoms.length === 0) return;
 
     // Dispose previous if switching from existing trajectory frame
     if (this.cartoonRenderer) {
@@ -82,7 +90,7 @@ export class MoleculeController {
       this.cartoonRenderer.dispose();
     }
 
-    this.cartoonRenderer = new CartoonRenderer(this.atoms, this.ssPerResidue);
+    this.cartoonRenderer = new CartoonRenderer(this.centeredAtoms, this.ssPerResidue);
     this.group.add(this.cartoonRenderer.mesh);
 
     // Respect current representation visibility immediately
@@ -123,7 +131,7 @@ export class MoleculeController {
     );
     this.trajectoryPlayer.loadFrames(frames);
     console.log(
-      `[MoleculeController] Loaded ${frames.length} frames from server`,
+      `[MoleculeController] Loaded ${frames.length} frames from server`
     );
   }
 
@@ -131,7 +139,16 @@ export class MoleculeController {
     const center = computeCentroid(positions);
     this.atomRenderer.mesh.position.sub(center);
     this.bondRenderer.mesh.position.sub(center);
-    // Cartoon renderer is built after centering so it uses pre-centered atoms
+ 
+    // Build a centered copy of atoms for cartoon geometry. 
+    // CartoonRenderer builds world-space geometry directly from coordinates,
+    // so it needs pre-centered positions to match where atoms/bonds render.
+    this.centeredAtoms = this.atoms.map(a => ({
+      ...a,
+      x: a.x - center.x,
+      y: a.y - center.y,
+      z: a.z - center.z,
+    }));  
   }
 
   getAtoms() {
@@ -188,7 +205,7 @@ export class MoleculeController {
     if (mode === "ball-stick") this.atomRenderer.setScale(0.4);
   }
 
-  setColorScheme(mode: "cpk" | "elemental" | "custom") {
+  setColorScheme(mode: "cpk" | "elemental" | "custom"): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
 
     if (mode === "elemental") {
@@ -206,7 +223,7 @@ export class MoleculeController {
     }
 
     this.atomRenderer.setColorScheme(
-      this.atoms.map((a) => a.element),
+      this.atoms.map(a => a.element),
       this.scheme,
     );
 
@@ -219,7 +236,7 @@ export class MoleculeController {
     }
   }
 
-  setVisibility(type: "atoms" | "bonds", visible: boolean) {
+  setVisibility(type: "atoms" | "bonds", visible: boolean): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
 
     if (type === "atoms") {
@@ -231,7 +248,7 @@ export class MoleculeController {
     }
   }
 
-  handleAtomSelection = (index: number | null) => {
+  handleAtomSelection = (index: number | null): void => {
     if (index === null) {
       // if clicked on empty space, clear selection
       this.clearSelection();
@@ -244,7 +261,7 @@ export class MoleculeController {
     this.highlightAtom(index);
   };
 
-  private highlightAtom(index: number) {
+  private highlightAtom(index: number): void {
     const mesh = this.atomRenderer.mesh;
     const color = new THREE.Color();
 
@@ -262,7 +279,7 @@ export class MoleculeController {
     this.selectedAtom = index;
   }
 
-  private clearSelection() {
+  private clearSelection(): void {
     if (this.selectedAtom === null) return;
 
     const mesh = this.atomRenderer.mesh;
@@ -274,7 +291,7 @@ export class MoleculeController {
     this.selectedAtom = null;
   }
 
-  dispose() {
+  dispose(): void {
     this.parser.dispose();
   }
 }

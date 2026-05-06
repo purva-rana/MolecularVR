@@ -14,6 +14,12 @@ export class UISystem {
   private infoPanel!: HTMLDivElement;
   private fullscreenBtn!: HTMLButtonElement;
 
+  // Tracks the Style binding so we can replace it when cartoon unlocks
+  private styleBinding: ReturnType<FolderApi["addBinding"]> | null = null;
+  private reprFolder!: FolderApi;
+  private reprState = { mode: "spacefill" as "spacefill" | "ball-stick" | "cartoon" };
+  private cartoonUnlocked = false;
+
   private container: HTMLElement;
   private moleculeController: MoleculeController;
   private scene: THREE.Scene;
@@ -55,11 +61,11 @@ export class UISystem {
 
     const paneContainer = this.pane.element;
     paneContainer.style.position = "absolute";
-    paneContainer.style.top = "16px";
-    paneContainer.style.right = "16px";
+    paneContainer.style.top = "20px";
+    paneContainer.style.right = "20px";
     // paneContainer.style.width = "230px";
     paneContainer.style.zIndex = "1001";
-    paneContainer.style.fontSize = "11px";
+    paneContainer.style.fontSize = "16px";
     paneContainer.style.fontFamily = "helvetica nueue, segoe ui, sans-serif";
     // paneContainer.style.padding = "4px";
     // paneContainer.style.fontSize = "12px";
@@ -82,14 +88,15 @@ export class UISystem {
     // -- Molecule ---------------------------------------------------------------------------------
 
     const representation = this.pane.addFolder({ title: "Representation" });
+    this.reprFolder = representation;
 
-    const reprState = { mode: "spacefill" as "spacefill" | "ball-stick" | "cartoon"};
-    representation
+    const reprState = this.reprState;
+    this.styleBinding = representation
       .addBinding(reprState, "mode", {
         label: "Style",
-        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick", Cartoon: "cartoon" },
+        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick" },
       })
-      .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon"}) => {
+      .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon" }) => {
         this.moleculeController.setRepresentation(ev.value);
       });
 
@@ -148,6 +155,27 @@ export class UISystem {
     if (this.trajectoryPlayer) {
       this.activateTrajectoryControls(this.trajectoryPlayer);
     }
+  }
+
+  // Call once secondary structure is available.
+  // Replaces the Style dropdown with a version that includes Cartoon.
+  unlockCartoonMode(): void {
+    if (this.cartoonUnlocked) return;
+    this.cartoonUnlocked = true;
+
+    // Remove the old binding and re-add with Cartoon included
+    this.styleBinding?.dispose();
+
+    this.styleBinding = this.reprFolder
+      .addBinding(this.reprState, "mode", {
+        label: "Style",
+        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick", Cartoon: "cartoon" },
+      })
+      .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon" }) => {
+        this.moleculeController.setRepresentation(ev.value);
+      });
+
+    console.log("[UISystem] Cartoon mode unlocked");
   }
 
   // Call this once the trajectory has been fetched and loaded.

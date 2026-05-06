@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import path from "path";
+import { fileURLToPath } from "url";
+import { spawn } from "child_process";
 import { decode } from "@msgpack/msgpack";
 import {
   upsertSession,
@@ -13,6 +15,10 @@ import {
   SUPPORTED_TOPOLOGY_FORMATS,
 } from "../services/trajectoryParser.js";
 import { upload } from "../services/uploadMiddleware.js";
+import fs from "fs/promises";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DSSP_ONLY_SCRIPT = path.join(__dirname, "../../dssp_only.py");
 import type {
   SessionStatusResponse,
   InitSessionResponse,
@@ -228,3 +234,68 @@ apiRouter.get("/trajectory/:sessionId", (req: Request, res: Response) => {
 
   res.json(response);
 });
+
+// -- POST /api/ss --------------------------------------------------------------
+// Accepts multipart/form-data with a single "topology" file.
+// Runs DSSP synchronously (no trajectory iteration) and returns SS assignment.
+// Used when only a topology is uploaded — no trajectory polling needed.
+apiRouter.post(
+  "/ss",
+  upload.fields([{ name: "topology", maxCount: 1 }]),
+  async (req: Request, res: Response) => {
+    const files = req.files as { topology?: Express.Multer.File[] } | undefined;
+    const topologyFile = files?.topology?.[0];
+
+    if (!topologyFile) {
+      res.status(400).json({ error: "topology file is required" });
+      return;
+    }
+
+    try {
+      const result = await runDsspOnly(topologyFile.path);
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: `DSSP failed: ${message}` });
+    } finally {
+      await fs.unlink(topologyFile.path).catch(() => {});
+    }
+  },
+);
+
+function runDsspOnly(topologyPath: string): Promise<{
+  secondaryStructure: string[] | null;
+  caIndices: number[];
+}> {
+  return new Promise((resolve, reject) => {
+    const python = spawn("python3", [DSSP_ONLY_SCRIPT, topologyPath]);
+
+    let stdout = "";
+    let stderr = "";
+
+    python.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    python.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+
+    python.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(`dssp_only exited ${code}.\nstderr: ${stderr}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout));
+      } catch {
+        reject(
+          new Error(`Failed to parse dssp_only output.\nstdout: ${stdout}`),
+        );
+      }
+    });
+
+    python.on("error", (err) =>
+      reject(new Error(`Failed to spawn python3: ${err.message}`)),
+    );
+  });
+}

@@ -188,4 +188,39 @@ export class SessionManager {
       caIndices: data.caIndices ?? [],
     };
   }
+
+  // Upload topology to /api/ss and get secondary structure back directly.
+  // Used for topology-only loads (no trajectory) - fast, no polling needed.
+  async fetchSecondaryStructureForTopology(
+    topologyFile: File,
+  ): Promise<{
+    secondaryStructure: SecondaryStructureCode[] | null;
+    caIndices: number[];
+  }> {
+    const formData = new FormData();
+    formData.append("topology", topologyFile);
+
+    const res = await fetch(`${SERVER_BASE}/api/ss`, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(
+        (body as { error?: string }).error ??
+          `SS fetch failed: ${res.statusText}`,
+      );
+    }
+
+    const data = (await res.json()) as {
+      secondaryStructure: string[] | null;
+      caIndices: number[];
+    };
+    return {
+      secondaryStructure:
+        (data.secondaryStructure as SecondaryStructureCode[] | null) ?? null,
+      caIndices: data.caIndices ?? [],
+    };
+  }
 }

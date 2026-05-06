@@ -118,7 +118,12 @@ export class World {
     // this.init(container); // init() called externally from main.ts after file selection
   }
 
-  async init(container: HTMLElement, topologyFile: File, trajectoryFile: File | null, sessionId: string) {
+  async init(
+    container: HTMLElement,
+    topologyFile: File,
+    trajectoryFile: File | null,
+    sessionId: string,
+  ) {
     console.log("[World] Initializing...");
 
     // -- Topology: parse in browser immediately, show static structure -------------
@@ -136,7 +141,6 @@ export class World {
         keyLight: this.keyLight,
       },
       // trajectoryPlayer,       // trajectoryPlayer wired in later via loadTrajectoryFromServer
-
     );
     this.scene.add(this.vrPanel.root);
     this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
@@ -185,22 +189,21 @@ export class World {
     });
 
     // -- ui manager (DOM) ------------------------------------------------------
-    this.ui = new UISystem(
-      container,
-      this.moleculeController,
-      this.scene,
-      {
-        ambient: this.ambient,
-        hemi: this.hemi,
-        keyLight: this.keyLight,
-      },
-    );
+    this.ui = new UISystem(container, this.moleculeController, this.scene, {
+      ambient: this.ambient,
+      hemi: this.hemi,
+      keyLight: this.keyLight,
+    });
     this.ui.init();
     console.log("[World] DOM UI system initialized");
 
     // -- Trajectory: fetch from server async (if trajectory was uploaded) ---------
     if (trajectoryFile) {
+      // Trajectory path: poll until done, then SS + frames arrive together
       void this.loadTrajectoryFromServer(sessionId);
+    } else {
+      // Topology-only path: fire SS request immediately, unlock cartoon when done
+      void this.loadSecondaryStructureForTopology(topologyFile);
     }
 
     // -- XR session events -----------------------------------------------------------------
@@ -280,7 +283,31 @@ export class World {
     cube.mesh.position.set(0, 1.6, -2);
     this.scene.add(cube.mesh);
     this.loop.updatables.push(cube);
-    
+  }
+
+  private async loadSecondaryStructureForTopology(
+    topologyFile: File,
+  ): Promise<void> {
+    try {
+      console.log("[World] Fetching secondary structure for topology...");
+      const { secondaryStructure } =
+        await this.sessionManager.fetchSecondaryStructureForTopology(
+          topologyFile,
+        );
+
+      if (secondaryStructure && secondaryStructure.length > 0) {
+        this.moleculeController.loadSecondaryStructure(secondaryStructure);
+        this.ui?.unlockCartoonMode();
+        console.log(`[World] Secondary structure loaded - cartoon unlocked`);
+      } else {
+        console.log(
+          "[World] No secondary structure available (non-protein or DSSP unavailable)",
+        );
+      }
+    } catch (err) {
+      console.warn("[World] Secondary structure fetch failed:", err);
+      // Non-fatal, spacefill and ball-stick still work fine
+    }
   }
 
   private async loadTrajectoryFromServer(sessionId: string): Promise<void> {
@@ -291,11 +318,13 @@ export class World {
         console.log(`[World] Trajectory status: ${status.trajectoryStatus}`);
       });
 
-      const { frames, secondaryStructure } = await this.sessionManager.fetchTrajectoryFrames(sessionId);
+      const { frames, secondaryStructure } =
+        await this.sessionManager.fetchTrajectoryFrames(sessionId);
 
       // Load SS into cartoon renderer before frames so TrajectoryPlayer can reference it
       if (secondaryStructure && secondaryStructure.length > 0) {
         this.moleculeController.loadSecondaryStructure(secondaryStructure);
+        this.ui?.unlockCartoonMode();
       }
 
       this.moleculeController.loadTrajectoryFromFrames(frames);
@@ -596,7 +625,7 @@ export class World {
         .sub(this.initialControllerPosition);
       this.moleculeController.group.position
         .copy(this.initialMoleculePosition)
-        .add(positionDelta.multiplyScalar(10)); // amplify movement for better VR feel  
+        .add(positionDelta.multiplyScalar(10)); // amplify movement for better VR feel
 
       // Rotate based on controller rotation
       const currentControllerQuaternion = new THREE.Quaternion();
