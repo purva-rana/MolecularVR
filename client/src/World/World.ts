@@ -9,7 +9,7 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { MoleculeController } from "./MoleculeController";
-import { Cube } from "../components/Cube";
+// import { Cube } from "../components/Cube";
 import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { MolecularUIPanel } from "../ui/MolecularUIPanel";
@@ -279,10 +279,10 @@ export class World {
     );
 
     /* Example cube to test interaction system, can be removed later */
-    const cube = new Cube();
-    cube.mesh.position.set(0, 1.6, -2);
-    this.scene.add(cube.mesh);
-    this.loop.updatables.push(cube);
+    // const cube = new Cube();
+    // cube.mesh.position.set(0, 1.6, -2);
+    // this.scene.add(cube.mesh);
+    // this.loop.updatables.push(cube);
   }
 
   private async loadSecondaryStructureForTopology(

@@ -23,11 +23,11 @@ import type { SecondaryStructureCode } from "../../../shared/types.js";
 
 // -- Constants ------------------------------------------------------------------
 
-/** Spline segments per residue — trades quality vs rebuild cost. */
+/** Spline segments per residue - trades quality vs rebuild cost. */
 const SEGMENTS_PER_RESIDUE = 6;
 
 /** Blend zone in spline-point units when transitioning between SS types. */
-const SS_BLEND_POINTS = 4;
+const SS_BLEND_POINTS = 1;
 
 // Cross-section dimensions (Å-scale, matched to MolStar/ChimeraX conventions)
 const HELIX_WIDTH = 1.5;
@@ -39,7 +39,7 @@ const COIL_RADIUS = 0.2;
 const COIL_SIDES = 8;
 
 // Arrow taper: last N spline points of each E-strand taper to arrowhead.
-const ARROW_TAPER_POINTS = 6;
+const ARROW_TAPER_POINTS = 3;
 
 // -- Cross-section builders -----------------------------------------------------
 
@@ -153,7 +153,7 @@ function buildLocalFrames(
     let side = interpolatedSideVectors[i].clone();
     side.addScaledVector(tangent, -side.dot(tangent));
     if (side.lengthSq() < 1e-10) {
-      // Degenerate case — fall back to previous frame's side or a world axis
+      // Degenerate case - fall back to previous frame's side or a world axis
       const prev = frames[i - 1];
       side = prev ? prev.side.clone() : new THREE.Vector3(0, 1, 0);
     }
@@ -252,8 +252,10 @@ function buildArrowheadGeometry(
 
   const taperProfiles: THREE.Vector2[][] = taperPoints.map((_, i) => {
     const t = taperSegments > 0 ? i / taperSegments : 1;
-    // Width narrows more aggressively toward tip; height stays flat
-    return sheetProfile.map((v) => new THREE.Vector2(v.x * (1 - t), v.y * 0.5));
+    const widthScale = 1 - t * 0.95; // Never fully zero — avoids degenerate tip ring
+    return sheetProfile.map(
+      (v) => new THREE.Vector2(v.x * widthScale * 1.8, v.y * 0.5),
+    );
   });
 
   const geometry = extrudeRibbonGeometry(
@@ -307,6 +309,7 @@ function buildArrowheadGeometry(
 function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
   let vertexOffset = 0;
 
@@ -315,6 +318,7 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
     const normAttr = geo.getAttribute("normal") as
       | THREE.BufferAttribute
       | undefined;
+    const colorAttr = geo.getAttribute("color") as THREE.BufferAttribute | undefined;
     const indexAttr = geo.getIndex();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -323,6 +327,11 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
         normals.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
       } else {
         normals.push(0, 1, 0);
+      }
+      if (colorAttr) {
+        colors.push(colorAttr.getX(i), colorAttr.getY(i), colorAttr.getZ(i));
+      } else {
+        colors.push(1, 1, 1);
       }
     }
 
@@ -341,6 +350,7 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
     new THREE.Float32BufferAttribute(positions, 3),
   );
   merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));  
   merged.setIndex(indices);
   return merged;
 }
@@ -463,6 +473,9 @@ export class CartoonRenderer {
 
     const merged = mergeGeometries(chainGeometries);
     merged.computeVertexNormals();
+
+    this.assignVertexColors(merged, residues, residues.length * SEGMENTS_PER_RESIDUE);
+
     return merged;
   }
 
@@ -489,13 +502,25 @@ export class CartoonRenderer {
     // Map each spline point to the nearest residue to get an O atom side vector
     const sideVectors: THREE.Vector3[] = splinePoints.map((_, si) => {
       const t = si / totalSegments;
-      const residueIndex = Math.min(Math.floor(t * n), n - 1);
-      const res = residues[residueIndex];
-      if (res.oPos) {
-        return new THREE.Vector3().subVectors(res.oPos, res.caPos).normalize();
-      }
+      const floatIndex = t * (n - 1);
+      const indexA = Math.min(Math.floor(floatIndex), n - 2);
+      const indexB = indexA + 1;
+      const frac = floatIndex - indexA;
+
+      const resA = residues[indexA];
+      const resB = residues[indexB];
+
       // Fallback: use world Y if no O atom (e.g. terminal residue)
-      return new THREE.Vector3(0, 1, 0);
+
+      const sideA = resA.oPos
+        ? new THREE.Vector3().subVectors(resA.oPos, resA.caPos).normalize()
+        : new THREE.Vector3(0, 1, 0);
+      const sideB = resB.oPos
+        ? new THREE.Vector3().subVectors(resB.oPos, resB.caPos).normalize()
+        : new THREE.Vector3(0, 1, 0);
+
+      return sideA.lerp(sideB, frac).normalize();
+
     });
 
     const frames = buildLocalFrames(splineTangents, sideVectors);
@@ -566,7 +591,7 @@ export class CartoonRenderer {
     if (mainGeos.length === 0) return null;
 
     const chainGeo = mergeGeometries(mainGeos);
-    this.assignVertexColors(chainGeo, residues, totalSegments);
+    // this.assignVertexColors(chainGeo, residues, totalSegments);
     return chainGeo;
   }
 
