@@ -16,7 +16,7 @@
 
 import * as THREE from "three";
 import type { LocalFrame, Profile, ArrowRange, ResidueSummary } from "../../shared/types";
-import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE } from "../../shared/types";
+import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE, ARROW_HEIGHT_FACTOR } from "../../shared/types";
 import { ARROW_BASE_PROFILE as ArrowBaseProfile } from "./ProfileBuilder";
 
 // -- Ring extrusion ---------------------------------------------------------------------------
@@ -43,7 +43,7 @@ export function extrudeRibbon(
   const normals: number[] = [];
   const indices: number[] = [];
 
-  // -- Build one vertex ring per spline point -------------------------------------
+  // -- Build one vertex ring per spline point ------------------------------------------------
   for (let i = 0; i < pointCount; i++) {
     const { side, normal } = frames[i];
     const profile = profiles[i];
@@ -160,10 +160,11 @@ export function buildArrowheadGeometry(
   // Build tapering profiles: width goes from ARROW_BASE_SCALE → ~0
   const taperProfiles: Profile[] = taperPoints.map((_, i) => {
     const t = taperCount > 1 ? i / (taperCount - 1) : 1;
-    // Taper width to near-zero; keep height constant for a flat-ended look
-    const widthScale = 1 - t * 0.97; // 0.03 at tip avoids degenerate geometry
+    // Taper width to near-zero; scale height by ARROW_HEIGHT_FACTOR at base (MolStar arrowFactor=1.5)
+    const widthScale = 1 - t * 0.97;
+    const heightScale = (1 - t) * ARROW_HEIGHT_FACTOR + t * 0.03; // flares at base, narrows at tip
     return ArrowBaseProfile.map(
-      (v) => new THREE.Vector2(v.x * widthScale, v.y * 0.5),
+      (v) => new THREE.Vector2(v.x * widthScale, v.y * heightScale),
     );
   });
 
@@ -221,7 +222,7 @@ export function findArrowheadRanges(
   return ranges;
 }
 
-// -- Geometry merge utility -------------------------------------------------------------------
+// -- Geometry merge utility ---------------------------------------------------------------
 
 /**
  * Merge multiple BufferGeometries into one.
@@ -249,7 +250,7 @@ export function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeome
       if (normAttr) {
         normals.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
       } else {
-        normals.push(0, 1, 0); // placeholder - computeVertexNormals will fix
+        normals.push(0, 1, 0); // placeholder — computeVertexNormals will fix
       }
       if (colorAttr) {
         colors.push(colorAttr.getX(i), colorAttr.getY(i), colorAttr.getZ(i));

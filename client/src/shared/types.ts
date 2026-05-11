@@ -35,6 +35,12 @@ export interface TrajectoryDataResponse {
 /**
  *
  * Shared interfaces and constants for the cartoon renderer pipeline.
+ *   Dimension values are matched to MolStar's polymer-trace-mesh defaults:
+ *   sizeFactor  = 0.2   (base tube radius, scaled to residue size ~1.0)
+ *   aspectRatio = 5     (height = width * 5 for helix and sheet)
+ *   arrowFactor = 1.5   (arrow base height = h1 * 1.5)
+ *
+ * Source: molstar/src/mol-repr/structure/visual/polymer-trace-mesh.ts
  * All other modules import from here .
 */
 
@@ -89,25 +95,51 @@ export interface ArrowRange {
 
 export const SEGMENTS_PER_RESIDUE = 8; // higher = smoother, more expensive
 
-// Cross-section dimensions in Å, matched to MolStar proportions
-export const HELIX_WIDTH = 1.5;
-export const HELIX_HEIGHT = 0.3;
+/**
+ * Catmull-Rom tension for helices.
+ * MolStar uses HelixTension = 0.9 — much stiffer than the default 0.5.
+ * This is the primary reason MolStar helices look smooth: the tighter
+ * tension damps out the per-residue Ca zig-zag without requiring midpoint
+ * shifting (which is kept as an additional improvement).
+ * Source: molstar/src/mol-repr/structure/visual/util/polymer.ts
+ */
+export const HELIX_SPLINE_TENSION = 0.9;
+ 
+/** Standard tension for coil and sheet. MolStar StandardTension = 0.5. */
+export const STANDARD_SPLINE_TENSION = 0.5;
+
+ 
+// -- Cross-section dimensions -------------------------------------------------------------
+// Derived from MolStar: sizeFactor=0.2, aspectRatio=5, arrowFactor=1.5
+// Residue "size" from the uniform size theme is 1.0 for standard residues.
+ 
+/** Half-width and half-height of helix ellipse in Å */
+export const HELIX_HALF_WIDTH  = 0.2;          // sizeFactor * residueSize
+export const HELIX_HALF_HEIGHT = 0.2 * 5;       // width * aspectRatio = 1.0
 export const HELIX_SIDES = 12;
-
-export const SHEET_WIDTH = 1.2;
-export const SHEET_HEIGHT = 0.2;
-
+ 
+/** Half-width and half-height of beta-sheet rectangle in Å */
+export const SHEET_HALF_WIDTH  = 0.2;
+export const SHEET_HALF_HEIGHT = 0.2 * 5;       // same aspect ratio as helix
+export const ARROW_HEIGHT_FACTOR = 1.5;          // arrowFactor: arrow tip height = h1 * 1.5
+ 
+/** Coil tube radius in Å */
 export const COIL_RADIUS = 0.2;
 export const COIL_SIDES = 8;
+
 
 // Arrow taper: how many RESIDUES before the C-terminal end to start widening + tapering
 export const ARROW_TAPER_RESIDUES = 2;
 // Width multiplier at the base of the arrowhead (before it tapers to a point)
-export const ARROW_BASE_SCALE = 1.8;
+// export const ARROW_BASE_SCALE = 1.8;
 
-// Profile blending: transition zone expressed as a fraction of one residue span
-// 0.3 = blend over the first/last 30% of each residue's spline segment
-export const SS_BLEND_FRACTION = 0.3;
+/**
+ * Profile blending: transition zone expressed as a fraction of one residue span
+ * MolStar uses a shift of 0.5 (StandardShift) which means each spline
+ * segment is centred between two residues, giving natural half-residue
+ * blending at boundaries. We approximate this with 0.5 here.
+ */
+export const SS_BLEND_FRACTION = 0.5;
 
-// All profiles are resampled to this vertex count so lerping works
+// All profiles are resampled to this vertex count for consistent interpolation and GPU shader logic.
 export const UNIFIED_RING_SIZE = Math.max(HELIX_SIDES, COIL_SIDES, 4); // 12

@@ -38,7 +38,7 @@ export class CartoonRenderer {
     const geometry = this.buildGeometry(atoms);
     const material = new THREE.MeshStandardMaterial({
       roughness: 0.55,
-      metalness: 0.0,
+      metalness: 0.4,
       side: THREE.DoubleSide,
       vertexColors: true,
     });

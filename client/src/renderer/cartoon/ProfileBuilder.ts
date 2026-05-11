@@ -20,8 +20,8 @@
 import * as THREE from "three";
 import type { Profile, SecondaryStructureCode, ResidueSummary } from "../../shared/types";
 import {
-  HELIX_WIDTH, HELIX_HEIGHT, HELIX_SIDES,
-  SHEET_WIDTH, SHEET_HEIGHT,
+  HELIX_HALF_WIDTH, HELIX_HALF_HEIGHT, HELIX_SIDES,
+  SHEET_HALF_WIDTH, SHEET_HALF_HEIGHT,
   COIL_RADIUS, COIL_SIDES,
   SEGMENTS_PER_RESIDUE, UNIFIED_RING_SIZE, SS_BLEND_FRACTION,
 } from "../../shared/types";
@@ -78,12 +78,12 @@ export function lerpProfile(a: Profile, b: Profile, t: number): Profile {
 // Built once, read by buildBlendedProfiles on every chain.
 
 const HELIX_PROFILE = resampleProfile(
-  buildEllipseProfile(HELIX_WIDTH, HELIX_HEIGHT, HELIX_SIDES),
+  buildEllipseProfile(HELIX_HALF_WIDTH, HELIX_HALF_HEIGHT, HELIX_SIDES),
   UNIFIED_RING_SIZE,
 );
 
 const SHEET_PROFILE = resampleProfile(
-  buildRectangleProfile(SHEET_WIDTH, SHEET_HEIGHT),
+  buildRectangleProfile(SHEET_HALF_WIDTH, SHEET_HALF_HEIGHT),
   UNIFIED_RING_SIZE,
 );
 
@@ -94,7 +94,7 @@ const COIL_PROFILE = resampleProfile(
 
 /** Arrow base profile: wider than a normal sheet, flat — used at arrowhead entry. */
 export const ARROW_BASE_PROFILE = resampleProfile(
-  buildRectangleProfile(SHEET_WIDTH * 1.8, SHEET_HEIGHT),
+  buildRectangleProfile(SHEET_HALF_WIDTH * 1.8, SHEET_HALF_HEIGHT),
   UNIFIED_RING_SIZE,
 );
 
