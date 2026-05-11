@@ -3,7 +3,7 @@ import type {
   SessionStatusResponse,
   TrajectoryDataResponse,
   SecondaryStructureCode,
-} from "../../../shared/types.js";
+} from "../shared/types.js";
 import type { TrajectoryFrame } from "../World/TrajectoryPlayer";
 
 const SERVER_BASE = import.meta.env.VITE_SERVER_URL || "";

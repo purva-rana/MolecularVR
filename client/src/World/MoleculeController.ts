@@ -3,13 +3,13 @@ import { MolstarParser } from "../molstar/molstarParser";
 import { computeCentroid } from "../utils/computeCentroid";
 import { AtomRenderer } from "../renderer/AtomRenderer";
 import { BondRenderer } from "../renderer/BondRenderer";
-import { CartoonRenderer } from "../renderer/CartoonRenderer";
+import { CartoonRenderer } from "../renderer/cartoon/CartoonRenderer";
 import type { Atom, Bond } from "../molstar/molstarUtils";
 import { TrajectoryPlayer } from "./TrajectoryPlayer";
 import type { TrajectoryFrame } from "./TrajectoryPlayer";
 import { atomsToFloat32 } from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
-import type { SecondaryStructureCode } from "../../../shared/types.js";
+import type { SecondaryStructureCode } from "../shared/types.js";
 
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 
