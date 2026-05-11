@@ -441,7 +441,7 @@ export class CartoonRenderer {
       roughness: 0.6,
       metalness: 0.0,
       side: THREE.DoubleSide,
-      // vertexColors: true,
+      vertexColors: true,
     });
     this.mesh = new THREE.Mesh(geometry, material);
   }
@@ -472,7 +472,7 @@ export class CartoonRenderer {
     if (chainGeometries.length === 0) return new THREE.BufferGeometry();
 
     const merged = mergeGeometries(chainGeometries);
-    merged.computeVertexNormals();
+    // merged.computeVertexNormals();
 
     this.assignVertexColors(merged, residues, residues.length * SEGMENTS_PER_RESIDUE);
 
@@ -591,6 +591,7 @@ export class CartoonRenderer {
     if (mainGeos.length === 0) return null;
 
     const chainGeo = mergeGeometries(mainGeos);
+    chainGeo.computeVertexNormals();  
     // this.assignVertexColors(chainGeo, residues, totalSegments);
     return chainGeo;
   }
