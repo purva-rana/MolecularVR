@@ -10,11 +10,21 @@
  *  4. Split the spline into ribbon segments + arrowhead segments and extrude each.
  *  5. Add end-caps at chain termini.
  *  6. Merge all geometry pieces into one BufferGeometry.
- *  7. Assign per-vertex SS colours.
  *
- * The arrowhead widening (arrow base is ARROW_BASE_SCALE × sheet width) is
- * handled inside buildArrowheadGeometry in GeometryExtruder — the profiles
- * here are standard sheet profiles up to the taper start.
+ * COLOUR STRATEGY (fixes the grey blob problem)
+ * The old approach assigned colours after merging by mapping vertex index →
+ * residue index. This broke because arrowhead geometry has a different vertex
+ * density than ribbon geometry, causing colours to bleed across SS boundaries.
+ *
+ * The new approach: every call to extrudeRibbon / buildArrowheadGeometry /
+ * buildEndCap receives an explicit THREE.Color. Colours are baked per-piece
+ * BEFORE merging, so each vertex carries the correct SS colour regardless of
+ * the overall vertex layout.
+ *
+ * SHEET ARROW CLARITY
+ * The arrowhead is built by buildArrowheadGeometry with ARROW_BASE_PROFILE
+ * (ARROW_SCALE × sheet width). Width tapers 1→0 over ARROW_TAPER_RESIDUES;
+ * height stays constant, producing a flat pointed arrowhead.
  */
 
 import * as THREE from "three";
@@ -33,9 +43,9 @@ import {
 // -- SS colour scheme (matches MolStar defaults) ------------------------------------------
 
 const SS_COLORS: Record<SecondaryStructureCode, THREE.Color> = {
-  H: new THREE.Color(0xff6b6b), // salmon — helix
-  E: new THREE.Color(0xf5c542), // gold  — sheet
-  C: new THREE.Color(0xc0c0c0), // grey  — coil
+  H: new THREE.Color(0xff6b6b), // salmon - helix
+  E: new THREE.Color(0xf5c542), // gold   - sheet / arrow
+  C: new THREE.Color(0xc0c0c0), // grey   - coil
 };
 
 /**
@@ -64,57 +74,83 @@ export function buildProteinChainGeometry(
   // -- Assemble geometry pieces ----------------------------------------------------------------
   const geometryPieces: THREE.BufferGeometry[] = [];
 
-  // Start cap at the N-terminus
-  geometryPieces.push(buildEndCap(points[0], frames[0], profiles[0]));
+  // ── N-terminus end cap - colour from first residue ────────────────────────
+  geometryPieces.push(
+    buildEndCap(points[0], frames[0], profiles[0], SS_COLORS[residues[0].SecondaryStructureCode]),
+  );
 
   // Walk through the spline, emitting ribbon segments between arrowhead zones
   let segmentCursor = 0;
 
   for (const arrowRange of arrowRanges) {
-    // Ribbon from cursor up to (and including) the start of this arrowhead
+    // Ribbon from cursor to the start of this arrowhead
     if (arrowRange.startPoint > segmentCursor + 1) {
       const ribbonEnd = arrowRange.startPoint + 1; // +1 so rings overlap cleanly
+      
+      // Colour the ribbon by majority SS type in this slice
+      const ribbonColor = dominantSSColor(residues, segmentCursor, arrowRange.startPoint, totalSegments, n);
       geometryPieces.push(
         extrudeRibbon(
           points.slice(segmentCursor, ribbonEnd),
           frames.slice(segmentCursor, ribbonEnd),
           profiles.slice(segmentCursor, ribbonEnd),
-        ),
+          ribbonColor),
       );
     }
 
-    // Arrowhead taper geometry
-    geometryPieces.push(buildArrowheadGeometry(points, frames, arrowRange));
+    // Arrowhead - always sheet colour
+    geometryPieces.push(
+      buildArrowheadGeometry(points, frames, arrowRange, SS_COLORS.E),
+    );
 
     segmentCursor = arrowRange.endPoint + 1;
   }
 
-  // Remaining ribbon after the last arrowhead (or the entire ribbon if no sheets)
+  // ── Remaining ribbon after last arrowhead ─────────────────────────────────
   if (segmentCursor < points.length - 1) {
+    const ribbonColor = dominantSSColor(residues, segmentCursor, points.length - 1, totalSegments, n);
     geometryPieces.push(
       extrudeRibbon(
         points.slice(segmentCursor),
         frames.slice(segmentCursor),
         profiles.slice(segmentCursor),
+        ribbonColor,
       ),
     );
   }
 
-  // End cap at the C-terminus
-  const lastIndex = points.length - 1;
+  // ── C-terminus end cap ────────────────────────────────────────────────────
+  const last = points.length - 1;
   geometryPieces.push(
-    buildEndCap(points[lastIndex], frames[lastIndex], profiles[lastIndex]),
+    buildEndCap(points[last], frames[last], profiles[last], SS_COLORS[residues[n - 1].SecondaryStructureCode]),
   );
 
   if (geometryPieces.length === 0) return null;
 
-  // -- Merge, recompute normals, assign SS vertex colours -------------------------------
   const merged = mergeGeometries(geometryPieces);
   merged.computeVertexNormals();
-  assignSSVertexColors(merged, residues, totalSegments);
-
   return merged;
 }
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * Return the SS colour of the residue at the midpoint of a spline-point range.
+ * Used to colour ribbon segments between arrowheads correctly.
+ */
+function dominantSSColor(
+  residues: ResidueSummary[],
+  startSplinePt: number,
+  endSplinePt: number,
+  totalSegments: number,
+  n: number,
+): THREE.Color {
+  const midSplinePt = (startSplinePt + endSplinePt) / 2;
+  const t = midSplinePt / totalSegments;
+  const residueIndex = Math.min(Math.floor(t * n), n - 1);
+  return SS_COLORS[residues[residueIndex]?.SecondaryStructureCode ?? "C"];
+}
+
 
 // -- Vertex colour assignment -----------------------------------------------------------
 
@@ -125,7 +161,7 @@ export function buildProteinChainGeometry(
  * map each vertex back to a residue via its position in the vertex array.
  * This is an approximation — it colours each ring by its residue's SS type,
  * which is correct for the ribbon segments and looks fine on arrowheads.
- */
+ 
 function assignSSVertexColors(
   geo: THREE.BufferGeometry,
   residues: ResidueSummary[],
@@ -150,3 +186,4 @@ function assignSSVertexColors(
 
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
 }
+*/

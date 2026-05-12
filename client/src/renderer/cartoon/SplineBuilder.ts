@@ -3,29 +3,30 @@
  *
  * Builds the spline and per-point local frames used to extrude the ribbon.
  *
- * KEY FINDINGS from reading MolStar source (polymer-trace-mesh.js,
- * trace-iterator.js, helix-orientation.js):
+ * KEY METHODS:
  *
- * 1. HELIX SPLINE TENSION = 0.9, not 0.5
- *    MolStar uses HelixTension=0.9 for helices vs StandardTension=0.5 for
- *    everything else. This stiff spline damps out the per-residue Ca zig-zag
- *    and is the PRIMARY reason MolStar helices look smooth. Setting tension
- *    to 0.5 for helices causes visible waviness even with midpoint shifting.
+ * 1. HELIX SPLINE TENSION = 0.9  (MolStar HelixTension)
+ *    Catmull-Rom with tension 0.9 is very stiff - it stays close to its
+ *    control points and damps the per-residue Cα zig-zag. This is the
+ *    primary smoothing mechanism used by MolStar.
+ *    Source: molstar/src/mol-repr/structure/visual/util/polymer.ts
  *
- * 2. HELIX NORMAL DIRECTION: GROMACS helixorient algorithm
- *    MolStar uses helixOrientationCenters — the center of the helix cylinder
- *    at each residue — computed via the GROMACS helixorient algorithm (same
- *    as used in GROMACS' g_helix tool). The direction Ca → helixCenter gives
- *    the inward-pointing normal that makes the ribbon face the helix axis.
- *    For non-helix residues MolStar uses the Ca→O (directionFrom→To) vector.
- *    Source: molstar/src/mol-model-props/computed/helix-orientation/helix-orientation.ts
+ * 2. MIDPOINT-SHIFTED CONTROL POINTS  (Carson & Bugg 1986)
+ *    For helix residues the spline control point is the midpoint between
+ *    consecutive Cα pairs, further centring the ribbon on the cylinder axis.
+ *    Source: Carson & Bugg (1986) J. Mol. Graph. 4(2):121-122
  *
- * 3. MIDPOINT-SHIFTED CONTROL POINTS (Carson & Bugg 1986) — kept
- *    Still applied for helices to further reduce spline wobble at low
- *    residue counts.
+ * 3. HELIX NORMALS: GROMACS helixorient algorithm
+ *    Per-residue helix cylinder centers are computed from second differences
+ *    of consecutive Cα positions (4-atom window). The vector Cα→center is
+ *    inward-pointing toward the axis - the correct ribbon face direction.
+ *    For sheet/coil the conventional Cα→O vector is used.
+ *    Source: MolStar helix-orientation.ts, GROMACS g_helix
  *
- * 4. PARALLEL TRANSPORT with sign-coherence pass — unchanged
- *    Pure Rodrigues transport seeded from the per-residue normal.
+ * 4. RODRIGUES PARALLEL TRANSPORT + sign-coherence pass
+ *    Frames are propagated by rotating the previous side vector by the
+ *    minimal rotation that maps the previous tangent onto the current tangent.
+ *    A sign-coherence pass catches any residual flips.
  */
 
 import * as THREE from "three";
@@ -36,19 +37,25 @@ import {
   STANDARD_SPLINE_TENSION,
 } from "../../shared/types";
 
-// ── Helix orientation centers (GROMACS helixorient) ────────────────────────
-//
-// Algorithm: for each residue i (0-indexed), the helix axis center is
-// estimated from the second differences of consecutive Ca positions using
-// a 4-atom window [Ca(i-1), Ca(i), Ca(i+1), Ca(i+2)].
-//
-// Reference: Determination of helix geometry in proteins, GROMACS source.
-// MolStar implementation: helix-orientation/helix-orientation.ts
+// -- GROMACS helixorient: per-residue helix axis centers ----------------------------------
 
 /**
- * Compute the helix cylinder center position for each residue.
- * Returns a Float32Array of (n*3) floats — [cx0,cy0,cz0, cx1,cy1,cz1, ...].
- * Residues at the termini (fewer than 4 neighbours) use a projected fallback.
+ * Compute the helix cylinder center position for each residue using the
+ * same algorithm as GROMACS g_helix and MolStar's helix-orientation.ts.
+ *
+ * For residue j, the center is derived from a 4-atom window:
+ *   r12 = Cα(j-1) - Cα(j-2)
+ *   r23 = Cα(j)   - Cα(j-1)
+ *   r34 = Cα(j+1) - Cα(j)
+ *   diff13 = r12 - r23,  diff24 = r23 - r34
+ *   axis = cross(diff13, diff24)
+ *   helix_radius = sqrt(|diff24|·|diff13|) / (2·(1 - cos(angle(diff13,diff24))))
+ *   center(j) = Cα(j-1) - diff13 · (radius / |diff13|)
+ *
+ * Terminal residues are handled by projecting the Cα onto the axis
+ * direction defined by the nearest computed centers.
+ *
+ * Returns Float32Array of n*3 floats [cx0,cy0,cz0, ...].
  */
 function computeHelixOrientationCenters(
   residues: ResidueSummary[],
@@ -56,23 +63,21 @@ function computeHelixOrientationCenters(
   const n = residues.length;
   const centers = new Float32Array(n * 3);
 
-  // Temp vectors
-  const a1 = new THREE.Vector3();
-  const a2 = new THREE.Vector3();
-  const a3 = new THREE.Vector3();
-  const a4 = new THREE.Vector3();
-  const r12 = new THREE.Vector3();
-  const r23 = new THREE.Vector3();
-  const r34 = new THREE.Vector3();
-  const diff13 = new THREE.Vector3();
-  const diff24 = new THREE.Vector3();
-  const axis  = new THREE.Vector3();
-  const v1 = new THREE.Vector3();
-  const v2 = new THREE.Vector3();
+  const a1 = new THREE.Vector3(),
+    a2 = new THREE.Vector3();
+  const a3 = new THREE.Vector3(),
+    a4 = new THREE.Vector3();
+  const r12 = new THREE.Vector3(),
+    r23 = new THREE.Vector3(),
+    r34 = new THREE.Vector3();
+  const diff13 = new THREE.Vector3(),
+    diff24 = new THREE.Vector3();
+  const axis = new THREE.Vector3(),
+    v1 = new THREE.Vector3(),
+    v2 = new THREE.Vector3();
 
-  // Compute centers for residues 1..n-2 (need 4-atom window: i-1,i,i+1,i+2 → j = i-1)
   for (let i = 3; i < n; i++) {
-    const j = i - 2; // center index being computed
+    const j = i - 2; // residue index being computed
 
     a1.copy(residues[i - 3].caPos);
     a2.copy(residues[i - 2].caPos);
@@ -84,55 +89,57 @@ function computeHelixOrientationCenters(
     r34.subVectors(a4, a3);
     diff13.subVectors(r12, r23);
     diff24.subVectors(r23, r34);
-
     axis.crossVectors(diff13, diff24).normalize();
 
     const cosAngle = Math.cos(diff13.angleTo(diff24));
     const d13 = diff13.length();
     const d24 = diff24.length();
-    // Helix radius from curvature
-    const r = (Math.sqrt(d24 * d13) / Math.max(2.0, 2.0 * (1.0 - cosAngle)));
+    const radius = Math.sqrt(d24 * d13) / Math.max(2.0, 2.0 * (1.0 - cosAngle));
 
-    // Center at residue j: Ca(i-2) minus the radial vector
-    v1.copy(diff13).multiplyScalar(r / Math.max(d13, 1e-8));
+    // Center at j: a2 minus inward radial vector
+    v1.copy(diff13).multiplyScalar(radius / Math.max(d13, 1e-8));
     v1.subVectors(a2, v1);
-    centers[j * 3]     = v1.x;
+    centers[j * 3] = v1.x;
     centers[j * 3 + 1] = v1.y;
     centers[j * 3 + 2] = v1.z;
 
-    // Center at residue j+1: Ca(i-1) minus the radial vector
-    v2.copy(diff24).multiplyScalar(r / Math.max(d24, 1e-8));
+    // Center at j+1: a3 minus inward radial vector
+    v2.copy(diff24).multiplyScalar(radius / Math.max(d24, 1e-8));
     v2.subVectors(a3, v2);
-    centers[(j + 1) * 3]     = v2.x;
+    centers[(j + 1) * 3] = v2.x;
     centers[(j + 1) * 3 + 1] = v2.y;
     centers[(j + 1) * 3 + 2] = v2.z;
   }
 
-  // ── Fix first residue: project Ca(0) onto axis defined by centers[1,2] ───
   if (n >= 4) {
-    v1.set(centers[3], centers[4], centers[5]);       // center[1]
-    v2.set(centers[6], centers[7], centers[8]);       // center[2]
+    // First residue: project Cα(0) onto axis through centers[1] and centers[2]
+    v1.set(centers[3], centers[4], centers[5]);
+    v2.set(centers[6], centers[7], centers[8]);
     axis.subVectors(v1, v2).normalize();
     const ca0 = residues[0].caPos.clone();
-    // Orthogonal projection of ca0 onto the axis through v1
-    const dot = ca0.clone().sub(v1).dot(axis);
-    ca0.addScaledVector(axis, dot);
-    // Actually use projectPointOnVector equivalent: p - ((p-v1)·axis)*axis ... wrong sign
-    // Correct: projected = v1 + dot * axis
-    centers[0] = v1.x + dot * axis.x;
-    centers[1] = v1.y + dot * axis.y;
-    centers[2] = v1.z + dot * axis.z;
+    const t0 = ca0.clone().sub(v1).dot(axis);
+    centers[0] = v1.x + t0 * axis.x;
+    centers[1] = v1.y + t0 * axis.y;
+    centers[2] = v1.z + t0 * axis.z;
 
-    // ── Fix last residue: project Ca(n-1) onto axis through centers[n-2,n-3] ──
+    // Last residue: project Cα(n-1) onto axis through centers[n-2] and centers[n-3]
     const e = n - 1;
-    v1.set(centers[(e-1)*3], centers[(e-1)*3+1], centers[(e-1)*3+2]);
-    v2.set(centers[(e-2)*3], centers[(e-2)*3+1], centers[(e-2)*3+2]);
+    v1.set(
+      centers[(e - 1) * 3],
+      centers[(e - 1) * 3 + 1],
+      centers[(e - 1) * 3 + 2],
+    );
+    v2.set(
+      centers[(e - 2) * 3],
+      centers[(e - 2) * 3 + 1],
+      centers[(e - 2) * 3 + 2],
+    );
     axis.subVectors(v1, v2).normalize();
     const caLast = residues[e].caPos.clone();
-    const dotLast = caLast.clone().sub(v1).dot(axis);
-    centers[e*3]   = v1.x + dotLast * axis.x;
-    centers[e*3+1] = v1.y + dotLast * axis.y;
-    centers[e*3+2] = v1.z + dotLast * axis.z;
+    const tLast = caLast.clone().sub(v1).dot(axis);
+    centers[e * 3] = v1.x + tLast * axis.x;
+    centers[e * 3 + 1] = v1.y + tLast * axis.y;
+    centers[e * 3 + 2] = v1.z + tLast * axis.z;
   }
 
   return centers;
@@ -140,44 +147,37 @@ function computeHelixOrientationCenters(
 
 // ── Control-point computation ─────────────────────────────────────────────────
 
-/**
- * For helix residues, shift control points to the midpoint between consecutive
- * Ca pairs. This centres the spline on the helix axis.
- * Combined with HelixTension=0.9 this gives smooth, axis-aligned helices.
- */
-function buildProteinControlPoints(residues: ResidueSummary[]): THREE.Vector3[] {
+/** Midpoint-shifted control points for helix; Cα directly for sheet/coil. */
+function buildProteinControlPoints(
+  residues: ResidueSummary[],
+): THREE.Vector3[] {
   const n = residues.length;
-  const points: THREE.Vector3[] = [];
-
-  for (let i = 0; i < n; i++) {
+  return residues.map((r, i) => {
     const next = i + 1 < n ? residues[i + 1] : null;
-    if (residues[i].SecondaryStructureCode === "H" && next?.SecondaryStructureCode === "H") {
-      points.push(
-        new THREE.Vector3()
-          .addVectors(residues[i].caPos, next.caPos)
-          .multiplyScalar(0.5),
-      );
-    } else {
-      points.push(residues[i].caPos.clone());
+    if (
+      r.SecondaryStructureCode === "H" &&
+      next?.SecondaryStructureCode === "H"
+    ) {
+      return new THREE.Vector3()
+        .addVectors(r.caPos, next.caPos)
+        .multiplyScalar(0.5);
     }
-  }
-
-  return points;
+    return r.caPos.clone();
+  });
 }
 
-function buildNucleicControlPoints(residues: ResidueSummary[]): THREE.Vector3[] {
+function buildNucleicControlPoints(
+  residues: ResidueSummary[],
+): THREE.Vector3[] {
   return residues.map((r) => r.pPos!.clone());
 }
 
 // ── Per-residue side vectors ──────────────────────────────────────────────────
 
 /**
- * Compute the per-residue normal (side) vector for protein chains.
- *
- * - Helix residues: Ca → helixOrientationCenter (GROMACS algorithm above).
- *   This points inward toward the cylinder axis, giving the correct ribbon
- *   orientation that MolStar achieves.
- * - Sheet / coil: Ca → O (conventional, correct, and consistent).
+ * Helix: Cα → helixOrientationCenter (inward radial, GROMACS algorithm).
+ * Sheet/coil: Cα → O (conventional).
+ * Fallback: world-Y when O is missing.
  */
 function buildProteinSideVectors(
   residues: ResidueSummary[],
@@ -185,30 +185,21 @@ function buildProteinSideVectors(
 ): THREE.Vector3[] {
   return residues.map((r, i) => {
     if (r.SecondaryStructureCode === "H") {
-      // Ca → helix center: inward-pointing radial vector
-      const cx = helixCenters[i * 3];
-      const cy = helixCenters[i * 3 + 1];
-      const cz = helixCenters[i * 3 + 2];
-      const v = new THREE.Vector3(cx - r.caPos.x, cy - r.caPos.y, cz - r.caPos.z);
+      const v = new THREE.Vector3(
+        helixCenters[i * 3] - r.caPos.x,
+        helixCenters[i * 3 + 1] - r.caPos.y,
+        helixCenters[i * 3 + 2] - r.caPos.z,
+      );
       return v.lengthSq() > 1e-8 ? v.normalize() : new THREE.Vector3(0, 1, 0);
     }
-    // Non-helix: Ca → O
     return r.oPos
       ? new THREE.Vector3().subVectors(r.oPos, r.caPos).normalize()
       : new THREE.Vector3(0, 1, 0);
   });
 }
 
-// ── Frame builder ─────────────────────────────────────────────────────────────
+// ── Frame builder (Rodrigues parallel transport) ─────────────────────────────
 
-/**
- * Build one LocalFrame per spline point using Rodrigues parallel transport.
- *
- * MolStar's interpolateNormals uses slerp between the first and last normal
- * (orthogonalised to the tangent) with a smoothstep weight, then averages
- * with neighbours for smoothing. We implement an equivalent: seed from the
- * interpolated per-residue side vector, then transport with Rodrigues.
- */
 function buildLocalFrames(
   splinePoints: THREE.Vector3[],
   splineTangents: THREE.Vector3[],
@@ -218,8 +209,13 @@ function buildLocalFrames(
   const totalSegments = splinePoints.length - 1;
   const frames: LocalFrame[] = [];
 
-  // Seed frame 0 from the interpolated residue side vector
-  const seedSide = interpolateResidueVector(residueSideVectors, 0, residueCount, totalSegments);
+  // Seed from interpolated first-residue side vector
+  const seedSide = interpolateResidueVector(
+    residueSideVectors,
+    0,
+    residueCount,
+    totalSegments,
+  );
   const firstTangent = splineTangents[0].clone().normalize();
   let prevSide = projectOntoPlane(seedSide, firstTangent);
   if (prevSide.lengthSq() < 1e-10) prevSide.set(0, 1, 0);
@@ -228,24 +224,23 @@ function buildLocalFrames(
   frames.push({
     tangent: firstTangent,
     side: prevSide.clone(),
-    normal: new THREE.Vector3().crossVectors(firstTangent, prevSide).normalize(),
+    normal: new THREE.Vector3()
+      .crossVectors(firstTangent, prevSide)
+      .normalize(),
   });
 
-  // Rodrigues parallel transport for frames 1..N
   for (let i = 1; i < splinePoints.length; i++) {
-    const currentTangent = splineTangents[i].clone().normalize();
-    const prevTangent = frames[i - 1].tangent;
-
-    const transported = rodriguesRotate(prevSide, prevTangent, currentTangent);
-    const cleanSide = projectOntoPlane(transported, currentTangent).normalize();
-    const finalSide = cleanSide.lengthSq() > 1e-10 ? cleanSide : prevSide.clone();
-    const normal = new THREE.Vector3().crossVectors(currentTangent, finalSide).normalize();
-
-    frames.push({ tangent: currentTangent, side: finalSide, normal });
+    const T = splineTangents[i].clone().normalize();
+    const transported = rodriguesRotate(prevSide, frames[i - 1].tangent, T);
+    const cleanSide = projectOntoPlane(transported, T).normalize();
+    const finalSide =
+      cleanSide.lengthSq() > 1e-10 ? cleanSide : prevSide.clone();
+    const N = new THREE.Vector3().crossVectors(T, finalSide).normalize();
+    frames.push({ tangent: T, side: finalSide, normal: N });
     prevSide = finalSide;
   }
 
-  // Sign-coherence: catch any residual flips
+  // Sign-coherence pass
   for (let i = 1; i < frames.length; i++) {
     if (frames[i].side.dot(frames[i - 1].side) < 0) {
       frames[i].side.negate();
@@ -260,34 +255,38 @@ function buildLocalFrames(
 
 function interpolateResidueVector(
   vectors: THREE.Vector3[],
-  splinePointIndex: number,
+  splineIdx: number,
   residueCount: number,
-  totalSegments: number,
+  totalSegs: number,
 ): THREE.Vector3 {
-  const t = splinePointIndex / Math.max(1, totalSegments);
-  const floatIndex = t * (residueCount - 1);
-  const indexA = Math.min(Math.floor(floatIndex), residueCount - 2);
-  const indexB = Math.min(indexA + 1, residueCount - 1);
-  const frac = floatIndex - indexA;
-  return vectors[indexA].clone().lerp(vectors[indexB], frac);
+  const t = splineIdx / Math.max(1, totalSegs);
+  const fi = t * (residueCount - 1);
+  const a = Math.min(Math.floor(fi), residueCount - 2);
+  const b = Math.min(a + 1, residueCount - 1);
+  return vectors[a].clone().lerp(vectors[b], fi - a);
 }
 
-function projectOntoPlane(v: THREE.Vector3, axis: THREE.Vector3): THREE.Vector3 {
+function projectOntoPlane(
+  v: THREE.Vector3,
+  axis: THREE.Vector3,
+): THREE.Vector3 {
   return v.clone().addScaledVector(axis, -v.dot(axis));
 }
 
-function rodriguesRotate(v: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
+function rodriguesRotate(
+  v: THREE.Vector3,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+): THREE.Vector3 {
   const axis = new THREE.Vector3().crossVectors(from, to);
   const sinA = axis.length();
   const cosA = from.dot(to);
   if (sinA < 1e-8) return v.clone();
   axis.divideScalar(sinA);
-  const crossed = new THREE.Vector3().crossVectors(axis, v);
-  const dot = axis.dot(v);
   return new THREE.Vector3()
     .addScaledVector(v, cosA)
-    .addScaledVector(crossed, sinA)
-    .addScaledVector(axis, dot * (1 - cosA));
+    .addScaledVector(new THREE.Vector3().crossVectors(axis, v), sinA)
+    .addScaledVector(axis, axis.dot(v) * (1 - cosA));
 }
 
 // ── Public entry points ────────────────────────────────────────────────────────
@@ -303,37 +302,17 @@ export function buildProteinSpline(residues: ResidueSummary[]): SplineData {
   const helixCenters = computeHelixOrientationCenters(residues);
   const sideVectors = buildProteinSideVectors(residues, helixCenters);
 
-  // Build a per-spline-point tension array: 0.9 for helix, 0.5 otherwise.
-  // THREE.CatmullRomCurve3 doesn't support per-segment tension, so we split
-  // the chain into tension-homogeneous runs and merge the results.
-  return _buildProteinSplineWithTension(controlPoints, sideVectors, residues);
-}
-
-/**
- * Build the spline in tension-homogeneous runs.
- *
- * MolStar uses a per-segment tension switch (HelixTension for helix, StandardTension
- * for everything else). THREE.CatmullRomCurve3 only supports one tension value.
- * We approximate this by running separate curves for each homogeneous run and
- * concatenating the spline points, resampled so chain boundaries align.
- *
- * In practice most chains are either all-helix or have clear H/non-H blocks,
- * so this produces the correct visual result.
- */
-function _buildProteinSplineWithTension(
-  controlPoints: THREE.Vector3[],
-  sideVectors: THREE.Vector3[],
-  residues: ResidueSummary[],
-): SplineData {
   const n = residues.length;
   const totalSegments = n * SEGMENTS_PER_RESIDUE;
 
-  // Build one curve per tension run, collect (points, tangents) at global t values
-  // Simpler approach: build with HelixTension for the whole chain if majority helix,
-  // otherwise StandardTension. Per-segment would require custom spline code.
-  // Count helix residues to pick the dominant tension.
-  const helixCount = residues.filter((r) => r.SecondaryStructureCode === "H").length;
-  const tension = helixCount > n / 2 ? HELIX_SPLINE_TENSION : STANDARD_SPLINE_TENSION;
+  // Per-segment tension: 0.9 for helix, 0.5 otherwise.
+  // THREE.CatmullRomCurve3 doesn't support per-segment tension, so we use
+  // the dominant tension for the chain. Mixed chains will get a compromise.
+  const helixCount = residues.filter(
+    (r) => r.SecondaryStructureCode === "H",
+  ).length;
+  const tension =
+    helixCount > n / 2 ? HELIX_SPLINE_TENSION : STANDARD_SPLINE_TENSION;
 
   const curve = new THREE.CatmullRomCurve3(controlPoints, false, "catmullrom", tension);
   const points = curve.getPoints(totalSegments);

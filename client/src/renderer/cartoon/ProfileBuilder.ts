@@ -4,26 +4,22 @@
  * Generates per-spline-point cross-section profiles and blends them
  * across secondary structure boundaries.
  *
- * Each profile is a ring of 2D points in the ribbon's local (side, normal) plane.
- * All profiles share the same vertex count (UNIFIED_RING_SIZE) so they can be
- * linearly interpolated without index mismatches.
+ * Each profile is a ring of 2D points in the ribbon's local (side, normal) plane:
+ *   side   = wide direction → large coordinate (HALF_WIDTH)
+ *   normal = thin direction → small coordinate (HALF_HEIGHT)
  *
- * Blending strategy: within SS_BLEND_FRACTION of a residue boundary, profiles
- * are lerped from the departing SS shape to the arriving SS shape. This gives
- * smooth geometric transitions without requiring separate geometry segments.
- *
- * Note: the transition from helix/sheet into coil is intentionally kept short
- * (SS_BLEND_FRACTION = 0.3) so boundaries read clearly — the clean visual
- * separation between a helix and a loop is scientifically informative.
+ * Helix and sheet are flat ellipses/rectangles, wide along the ribbon face.
+ * Coil is a small circular tube.
+ * All profiles are resampled to UNIFIED_RING_SIZE vertices for lerp compatibility.
  */
 
 import * as THREE from "three";
 import type { Profile, SecondaryStructureCode, ResidueSummary } from "../../shared/types";
 import {
   HELIX_HALF_WIDTH, HELIX_HALF_HEIGHT, HELIX_SIDES,
-  SHEET_HALF_WIDTH, SHEET_HALF_HEIGHT,
+  SHEET_HALF_WIDTH, SHEET_HALF_HEIGHT, ARROW_SCALE,
   COIL_RADIUS, COIL_SIDES,
-  SEGMENTS_PER_RESIDUE, UNIFIED_RING_SIZE, SS_BLEND_FRACTION,
+  UNIFIED_RING_SIZE, SS_BLEND_FRACTION,
 } from "../../shared/types";
 
 // ── Base profile shapes ───────────────────────────────────────────────────────
@@ -38,7 +34,7 @@ function buildEllipseProfile(halfWidth: number, halfHeight: number, sides: numbe
 }
 
 function buildRectangleProfile(halfWidth: number, halfHeight: number): Profile {
-  // 4 corners — resampler will smooth these into the unified ring
+  // 4 corners - resampler will smooth these into the unified ring
   return [
     new THREE.Vector2(-halfWidth, -halfHeight),
     new THREE.Vector2( halfWidth, -halfHeight),
@@ -74,7 +70,7 @@ export function lerpProfile(a: Profile, b: Profile, t: number): Profile {
   );
 }
 
-// ── Cached unified-ring base profiles ────────────────────────────────────────
+// -- Cached unified-ring base profiles ----------------------------------------------------------------
 // Built once, read by buildBlendedProfiles on every chain.
 
 const HELIX_PROFILE = resampleProfile(
@@ -92,9 +88,13 @@ const COIL_PROFILE = resampleProfile(
   UNIFIED_RING_SIZE,
 );
 
-/** Arrow base profile: wider than a normal sheet, flat — used at arrowhead entry. */
+/**
+ * Arrow base profile: ARROW_SCALE × sheet width, same height.
+ * Used at the N-terminal side of an arrowhead; the extruder then tapers
+ * width to zero toward the C-terminal tip.
+ */
 export const ARROW_BASE_PROFILE = resampleProfile(
-  buildRectangleProfile(SHEET_HALF_WIDTH * 1.8, SHEET_HALF_HEIGHT),
+  buildRectangleProfile(SHEET_HALF_WIDTH * ARROW_SCALE, SHEET_HALF_HEIGHT),
   UNIFIED_RING_SIZE,
 );
 
@@ -111,8 +111,8 @@ export function profileForSS(ss: SecondaryStructureCode): Profile {
 /**
  * Build one profile per spline point for a protein chain.
  *
- * At each spline point, the profile is the base shape for that residue's SS type,
- * with a lerp blend applied near SS-type boundaries.
+ * Within SS_BLEND_FRACTION of a residue boundary the profile lerps from
+ * the departing SS shape to the arriving SS shape.
  *
  * @param residues     Chain residues in order.
  * @param totalSegments  residues.length * SEGMENTS_PER_RESIDUE
@@ -124,8 +124,8 @@ export function buildBlendedProfiles(
   const n = residues.length;
   const profiles: Profile[] = [];
 
-  for (let si = 0; si <= totalSegments; si++) {
-    const t = si / totalSegments;
+  for (let segmentIndex = 0; segmentIndex <= totalSegments; segmentIndex++) {
+    const t = segmentIndex / totalSegments;
 
     // Map this spline point to a residue index + fractional position within it
     const floatResidueIndex = t * n;
@@ -155,12 +155,11 @@ export function buildBlendedProfiles(
   return profiles;
 }
 
-/** Circular profile for a nucleic acid tube — no blending needed. */
+/** Uniform circular tube profile for nucleic acids. */
 export function buildNucleicProfiles(totalSegments: number): Profile[] {
   const tubeProfile = resampleProfile(
     buildEllipseProfile(COIL_RADIUS * 1.5, COIL_RADIUS * 1.5, COIL_SIDES),
     UNIFIED_RING_SIZE,
   );
-  // Same profile for every point — it's a uniform tube
   return Array.from({ length: totalSegments + 1 }, () => tubeProfile);
 }

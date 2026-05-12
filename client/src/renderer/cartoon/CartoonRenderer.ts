@@ -10,24 +10,24 @@
  *  4. Merge all chain geometries into a single THREE.Mesh.
  *  5. Handle trajectory frame updates (position patches on existing atom list).
  *
- * This file intentionally contains no geometry math — it only orchestrates the
+ * This file intentionally contains no geometry math - it only orchestrates the
  * modules above. If you need to tweak rendering behaviour, go to the relevant
  * sub-module rather than touching this file.
  */
 
 import * as THREE from "three";
 import type { Atom } from "../../molstar/molstarUtils"; 
-import type { SecondaryStructureCode } from "../../shared/types.js"; 
+import type { SecondaryStructureCode } from "../../shared/types"; 
 import { buildResidueSummaries } from "./ResidueSummary";
-import { buildProteinChainGeometry } from "./ProteinChainBuilder.js";
-import { buildNucleicChainGeometry } from "./NucleicAcidChainBuilder.js";
-import { mergeGeometries } from "./GeometryExtruder.js";
+import { buildProteinChainGeometry } from "./ProteinChainBuilder";
+import { buildNucleicChainGeometry } from "./NucleicAcidChainBuilder";
+import { mergeGeometries } from "./GeometryExtruder";
 
 export class CartoonRenderer {
-  /** The Three.js mesh — add this to your scene / group. */
+  /** The Three.js mesh - add this to your scene / group. */
   public mesh: THREE.Mesh;
 
-  // Kept for updatePositions() — we need atom identity to rebuild geometry
+  // Kept for updatePositions() - we need atom identity to rebuild geometry
   private atoms: Atom[];
   private ssPerResidue: SecondaryStructureCode[];
 
@@ -38,7 +38,7 @@ export class CartoonRenderer {
     const geometry = this.buildGeometry(atoms);
     const material = new THREE.MeshStandardMaterial({
       roughness: 0.55,
-      metalness: 0.4,
+      metalness: 0.2,
       side: THREE.DoubleSide,
       vertexColors: true,
     });
@@ -46,7 +46,7 @@ export class CartoonRenderer {
     this.mesh = new THREE.Mesh(geometry, material);
   }
 
-  // ── Geometry construction ────────────────────────────────────────────────
+  // -- Geometry construction ------------------------------------------------------------------
 
   private buildGeometry(atoms: Atom[]): THREE.BufferGeometry {
     // Convert flat atom list → per-residue summaries with molecule-type detection
@@ -71,7 +71,7 @@ export class CartoonRenderer {
     // Build geometry for each chain and collect
     const chainGeometries: THREE.BufferGeometry[] = [];
 
-    for (const [key, chainResidues] of chainMap) {
+    for (const [, chainResidues] of chainMap) {
       const moleculeType = chainResidues[0].moleculeType;
       let chainGeo: THREE.BufferGeometry | null = null;
 
@@ -80,7 +80,7 @@ export class CartoonRenderer {
       } else if (moleculeType === "dna" || moleculeType === "rna") {
         chainGeo = buildNucleicChainGeometry(chainResidues, moleculeType);
       }
-      // "unknown" molecule type is skipped — no representation defined yet
+      // "unknown" molecule type is skipped - no representation 
 
       if (chainGeo) chainGeometries.push(chainGeo);
     }
@@ -91,7 +91,7 @@ export class CartoonRenderer {
     return mergeGeometries(chainGeometries);
   }
 
-  // ── Trajectory frame update ──────────────────────────────────────────────
+  // -- Trajectory frame update ------------------------------------------------------------------
 
   /**
    * Patch atom positions from a trajectory frame and rebuild the cartoon.

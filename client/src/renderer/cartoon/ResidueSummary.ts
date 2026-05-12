@@ -57,7 +57,7 @@ export function buildResidueSummaries(
   atoms: Atom[],
   ssPerResidue: SecondaryStructureCode[] | null,
 ): ResidueSummary[] {
-  // ── Step 1: group backbone atoms by (chainId, residueSeq) ────────────────
+  // -- Step 1: group backbone atoms by (chainId, residueSeq) -----------------------
   interface ResidueAccumulator {
     chainId: string;
     seq: number;
@@ -72,7 +72,7 @@ export function buildResidueSummaries(
   for (const atom of atoms) {
     const { atomName, chainId, residueSeq, residueName } = atom;
 
-    // We only care about backbone atoms — skip everything else
+    // We only care about backbone atoms - skip everything else
     const isBackbone =
       atomName === "CA" ||
       atomName === "O" ||
@@ -99,12 +99,12 @@ export function buildResidueSummaries(
     else if (atomName === "P")  entry.pPos = pos;
   }
 
-  // ── Step 2: sort by (chainId, seq) — matches DSSP residue order ──────────
+  // -- Step 2: sort by (chainId, seq) - matches DSSP residue order ----------------------
   const sortedEntries = Array.from(residueMap.values()).sort(
     (a, b) => a.chainId.localeCompare(b.chainId) || a.seq - b.seq,
   );
 
-  // ── Step 3: zip SS codes onto protein residues only ───────────────────────
+  // -- Step 3: zip SS codes onto protein residues only ------------------------------------
   // DSSP only emits one code per protein residue, in the same order we see them.
   let proteinResidueCounter = 0;
 

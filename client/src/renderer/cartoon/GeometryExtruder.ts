@@ -1,46 +1,49 @@
 /**
  * cartoon/GeometryExtruder.ts
  *
- * Converts spline points + local frames + per-point profiles into
- * THREE.BufferGeometry via ring extrusion.
+ * Ring extrusion, arrowhead construction, end-caps, and geometry merging.
  *
- * Also builds the beta-sheet arrowhead geometry: the last ARROW_TAPER_RESIDUES
- * of each E-strand widen to ARROW_BASE_SCALE × sheet width then taper to a
- * point, giving the familiar flat arrowhead found in all canonical viewers.
- *
- * Separation of concerns:
- *  - This module only knows about geometry — it takes already-computed spline
- *    data and profiles and stitches them into triangles.
- *  - It does not know about SS types, chains, or atoms.
+ * COLOUR TRACKING
+ * Each geometry-building function accepts an optional THREE.Color and stamps
+ * it as a flat per-vertex "color" attribute. This lets ProteinChainBuilder
+ * assign SS colours per piece BEFORE merging, avoiding the post-merge
+ * index approximation that caused grey blobs to appear on wrong geometry.
  */
 
 import * as THREE from "three";
-import type { LocalFrame, Profile, ArrowRange, ResidueSummary } from "../../shared/types";
-import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE, ARROW_HEIGHT_FACTOR } from "../../shared/types";
-import { ARROW_BASE_PROFILE as ArrowBaseProfile } from "./ProfileBuilder";
+import type {
+  LocalFrame,
+  Profile,
+  ArrowRange,
+  ResidueSummary,
+} from "../../shared/types";
+import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE } from "../../shared/types";
+import { ARROW_BASE_PROFILE } from "./ProfileBuilder";
 
 // -- Ring extrusion ---------------------------------------------------------------------------
 
 /**
  * Extrude a ribbon by transforming each 2D profile ring into 3D world space
- * using the local frame at that spline point, then stitching adjacent rings
- * into quads (two triangles each).
+ * then stitching adjacent rings into quads (two triangles each).
  *
  * @param splinePoints  Centre positions along the spline.
  * @param frames        Local coordinate frame at each spline point.
  * @param profiles      2D cross-section profile at each spline point.
  *                      All profiles must have the same vertex count.
+ * @param color  Optional flat colour stamped onto every vertex. Pass THREE.Color
+ *               so ProteinChainBuilder can colour each SS segment correctly.
  */
 export function extrudeRibbon(
   splinePoints: THREE.Vector3[],
   frames: LocalFrame[],
   profiles: Profile[],
+  color?: THREE.Color,
 ): THREE.BufferGeometry {
   const ringSize = profiles[0].length;
   const pointCount = splinePoints.length;
-
   const positions: number[] = [];
   const normals: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   // -- Build one vertex ring per spline point ------------------------------------------------
@@ -64,6 +67,7 @@ export function extrudeRibbon(
       const nz = side.z * p.x + normal.z * p.y;
       const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       normals.push(nx / len, ny / len, nz / len);
+      colors.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
     }
   }
 
@@ -78,11 +82,7 @@ export function extrudeRibbon(
     }
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("normal",   new THREE.Float32BufferAttribute(normals, 3));
-  geo.setIndex(indices);
-  return geo;
+  return _makeGeo(positions, normals, colors, indices);
 }
 
 // -- Flat end-cap ---------------------------------------------------------------
@@ -94,24 +94,26 @@ export function extrudeRibbon(
  * @param center  Center point of the cap ring.
  * @param frame   Local frame at that point.
  * @param profile The profile ring to cap.
+ * @param color   Optional flat colour stamped onto every vertex. Pass THREE.Color
  */
 export function buildEndCap(
   center: THREE.Vector3,
   frame: LocalFrame,
   profile: Profile,
+  color?: THREE.Color,
 ): THREE.BufferGeometry {
   const { side, normal, tangent } = frame;
   const ringSize = profile.length;
-
   const positions: number[] = [];
   const normals: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
-  // Vertex 0: center of cap
+  // Vertex 0: centre
   positions.push(center.x, center.y, center.z);
   normals.push(tangent.x, tangent.y, tangent.z);
+  colors.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
 
-  // Ring vertices
   for (let j = 0; j < ringSize; j++) {
     const p = profile[j];
     positions.push(
@@ -120,61 +122,56 @@ export function buildEndCap(
       center.z + side.z * p.x + normal.z * p.y,
     );
     normals.push(tangent.x, tangent.y, tangent.z);
+    colors.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
   }
 
-  // Fan triangles: center → ring[j] → ring[j+1]
   for (let j = 0; j < ringSize; j++) {
     indices.push(0, j + 1, ((j + 1) % ringSize) + 1);
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("normal",   new THREE.Float32BufferAttribute(normals, 3));
-  geo.setIndex(indices);
-  return geo;
+  return _makeGeo(positions, normals, colors, indices);
 }
 
 // -- Arrowhead taper ---------------------------------------------------------------
 
 /**
- * Build the arrowhead taper geometry for one beta-strand's C-terminal end.
+ * Build the arrowhead geometry for the C-terminal end of one beta-strand.
  *
- * The profile widens to ARROW_BASE_SCALE at the start of the taper zone
- * (already baked into the profile list from ProfileBuilder), then tapers
- * from the arrowhead base down to nearly zero at the tip point.
+ * The arrow base uses ARROW_BASE_PROFILE (ARROW_SCALE × sheet width).
+ * Width tapers to near-zero at the tip; height stays constant (flat arrowhead).
+ * A flat fan cap is added at the tip.
  *
  * @param splinePoints  ALL spline points of the chain.
  * @param frames        ALL frames of the chain.
  * @param range         Which spline points constitute this arrowhead taper.
+ * @param color  Sheet colour, passed through so vertices are correctly coloured.
  */
 export function buildArrowheadGeometry(
   splinePoints: THREE.Vector3[],
   frames: LocalFrame[],
   range: ArrowRange,
+  color?: THREE.Color,
 ): THREE.BufferGeometry {
   const { startPoint, endPoint } = range;
   const taperPoints = splinePoints.slice(startPoint, endPoint + 1);
   const taperFrames  = frames.slice(startPoint, endPoint + 1);
   const taperCount   = taperPoints.length;
 
-  // Build tapering profiles: width goes from ARROW_BASE_SCALE → ~0
-  const taperProfiles: Profile[] = taperPoints.map((_, i) => {
+  const taperProfiles = taperPoints.map((_, i) => {
     const t = taperCount > 1 ? i / (taperCount - 1) : 1;
-    // Taper width to near-zero; scale height by ARROW_HEIGHT_FACTOR at base (MolStar arrowFactor=1.5)
-    const widthScale = 1 - t * 0.97;
-    const heightScale = (1 - t) * ARROW_HEIGHT_FACTOR + t * 0.03; // flares at base, narrows at tip
-    return ArrowBaseProfile.map(
-      (v) => new THREE.Vector2(v.x * widthScale, v.y * heightScale),
+    // Width tapers from 1 → ~0; height stays at 1 (flat arrowhead, not a spike)
+    const widthScale = Math.max(0.03, 1 - t);
+    return ARROW_BASE_PROFILE.map(
+      (v) => new THREE.Vector2(v.x * widthScale, v.y),
     );
   });
 
-  const shaftGeo = extrudeRibbon(taperPoints, taperFrames, taperProfiles);
-
-  // Tip cap — a flat fan at the very last point
+  const shaftGeo = extrudeRibbon(taperPoints, taperFrames, taperProfiles, color);
   const tipCapGeo = buildEndCap(
     taperPoints[taperCount - 1],
     taperFrames[taperCount - 1],
     taperProfiles[taperCount - 1],
+    color,
   );
 
   return mergeGeometries([shaftGeo, tipCapGeo]);
@@ -225,38 +222,42 @@ export function findArrowheadRanges(
 // -- Geometry merge utility ---------------------------------------------------------------
 
 /**
- * Merge multiple BufferGeometries into one.
- * Handles position, normal, and optional color attributes.
- * Avoids importing BufferGeometryUtils to keep the dependency surface small.
+ * Merge an array of BufferGeometries into one.
+ * Handles position, normal, and color attributes.
+ * Does NOT call computeVertexNormals - caller should do so after merging
+ * if smooth normals are wanted.
  */
-export function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function mergeGeometries(
+  geos: THREE.BufferGeometry[],
+): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
   let vertexOffset = 0;
-  let hasColors = false;
 
   for (const geo of geos) {
-    const posAttr   = geo.getAttribute("position") as THREE.BufferAttribute;
-    const normAttr  = geo.getAttribute("normal")   as THREE.BufferAttribute | undefined;
-    const colorAttr = geo.getAttribute("color")    as THREE.BufferAttribute | undefined;
+    const posAttr = geo.getAttribute("position") as THREE.BufferAttribute;
+    const normAttr = geo.getAttribute("normal") as
+      | THREE.BufferAttribute
+      | undefined;
+    const colorAttr = geo.getAttribute("color") as
+      | THREE.BufferAttribute
+      | undefined;
     const indexAttr = geo.getIndex();
-
-    if (colorAttr) hasColors = true;
 
     for (let i = 0; i < posAttr.count; i++) {
       positions.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
-      if (normAttr) {
-        normals.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
-      } else {
-        normals.push(0, 1, 0); // placeholder — computeVertexNormals will fix
-      }
-      if (colorAttr) {
-        colors.push(colorAttr.getX(i), colorAttr.getY(i), colorAttr.getZ(i));
-      } else {
-        colors.push(1, 1, 1);
-      }
+      normals.push(
+        normAttr ? normAttr.getX(i) : 0,
+        normAttr ? normAttr.getY(i) : 1,
+        normAttr ? normAttr.getZ(i) : 0,
+      );
+      colors.push(
+        colorAttr ? colorAttr.getX(i) : 1,
+        colorAttr ? colorAttr.getY(i) : 1,
+        colorAttr ? colorAttr.getZ(i) : 1,
+      );
     }
 
     if (indexAttr) {
@@ -268,12 +269,21 @@ export function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeome
     vertexOffset += posAttr.count;
   }
 
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  merged.setAttribute("normal",   new THREE.Float32BufferAttribute(normals, 3));
-  if (hasColors) {
-    merged.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  }
-  merged.setIndex(indices);
-  return merged;
+  return _makeGeo(positions, normals, colors, indices);
+}
+
+// ── Internal helper ───────────────────────────────────────────────────────────
+
+function _makeGeo(
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  indices: number[],
+): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  return geo;
 }
