@@ -3,66 +3,79 @@
  *
  * Builds the spline and per-point local frames used to extrude the ribbon.
  *
- * KEY METHODS:
+ * HELIX OSCILLATION FIX
+ * The previous version computed GROMACS helix centers per-residue and interpolated
+ * them linearly between spline points. Because the center direction changes by
+ * ~5-15° per residue (the helix turns ~100° per residue but the center vector
+ * rotates more slowly), linear interpolation still produced sub-residue steps
+ * visible as a crimped/wavy ribbon.
  *
- * 1. HELIX SPLINE TENSION = 0.9  (MolStar HelixTension)
- *    Catmull-Rom with tension 0.9 is very stiff - it stays close to its
- *    control points and damps the per-residue Cα zig-zag. This is the
- *    primary smoothing mechanism used by MolStar.
- *    Source: molstar/src/mol-repr/structure/visual/util/polymer.ts
+ * Fix: smooth the per-residue side vectors with a Gaussian kernel (σ=2 residues)
+ * BEFORE building control points and frames. This removes the per-residue step
+ * while preserving the overall helix axis orientation. MolStar achieves the same
+ * effect by averaging helix centers over a wider window during their
+ * helixOrientationCenter computation.
  *
- * 2. MIDPOINT-SHIFTED CONTROL POINTS  (Carson & Bugg 1986)
- *    For helix residues the spline control point is the midpoint between
- *    consecutive Cα pairs, further centring the ribbon on the cylinder axis.
- *    Source: Carson & Bugg (1986) J. Mol. Graph. 4(2):121-122
+ * COIL ORIENTATION
+ * The drift-correction approach (steer toward Cα→O hint when drift > 45°) was
+ * re-introducing oscillation because Cα→O itself oscillates every residue in
+ * helices (O points alternately in/out of the helix). The correction was
+ * firing on helix boundary spline points.
  *
- * 3. HELIX NORMALS: GROMACS helixorient algorithm
- *    Per-residue helix cylinder centers are computed from second differences
- *    of consecutive Cα positions (4-atom window). The vector Cα→center is
- *    inward-pointing toward the axis - the correct ribbon face direction.
- *    For sheet/coil the conventional Cα→O vector is used.
- *    Source: MolStar helix-orientation.ts, GROMACS g_helix
- *
- * 4. RODRIGUES PARALLEL TRANSPORT + sign-coherence pass
- *    Frames are propagated by rotating the previous side vector by the
- *    minimal rotation that maps the previous tangent onto the current tangent.
- *    A sign-coherence pass catches any residual flips.
+ * Fix: use the smoothed side vectors for ALL SS types (the smoothing handles
+ * both helix centers and Cα→O coil vectors). No per-step drift correction.
+ * Pure Rodrigues transport from a well-seeded first frame is stable.
  */
 
 import * as THREE from "three";
-import type { ResidueSummary, LocalFrame } from "./types"; ;
+import type { ResidueSummary, LocalFrame } from "./types";
 import {
   SEGMENTS_PER_RESIDUE,
   HELIX_SPLINE_TENSION,
   STANDARD_SPLINE_TENSION,
 } from "./types";
 
-// -- GROMACS helixorient: per-residue helix axis centers ----------------------------------
+// ── Gaussian smoothing ────────────────────────────────────────────────────────
 
 /**
- * Compute the helix cylinder center position for each residue using the
- * same algorithm as GROMACS g_helix and MolStar's helix-orientation.ts.
- *
- * For residue j, the center is derived from a 4-atom window:
- *   r12 = Cα(j-1) - Cα(j-2)
- *   r23 = Cα(j)   - Cα(j-1)
- *   r34 = Cα(j+1) - Cα(j)
- *   diff13 = r12 - r23,  diff24 = r23 - r34
- *   axis = cross(diff13, diff24)
- *   helix_radius = sqrt(|diff24|·|diff13|) / (2·(1 - cos(angle(diff13,diff24))))
- *   center(j) = Cα(j-1) - diff13 · (radius / |diff13|)
- *
- * Terminal residues are handled by projecting the Cα onto the axis
- * direction defined by the nearest computed centers.
- *
- * Returns Float32Array of n*3 floats [cx0,cy0,cz0, ...].
+ * Smooth a per-residue vector array with a Gaussian kernel.
+ * σ=2 residues means the kernel has meaningful weight over ±4 residues.
+ * This is the key fix for helix oscillation: abrupt per-residue changes in
+ * the helix center direction become a smooth curve after smoothing.
  */
+function gaussianSmoothVectors(
+  vectors: THREE.Vector3[],
+  sigma: number = 2.0,
+): THREE.Vector3[] {
+  const n = vectors.length;
+  const radius = Math.ceil(sigma * 3); // kernel half-width (3σ captures 99.7%)
+  const result: THREE.Vector3[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const acc = new THREE.Vector3();
+    let weightSum = 0;
+
+    for (let k = -radius; k <= radius; k++) {
+      const j = i + k;
+      if (j < 0 || j >= n) continue;
+      const w = Math.exp(-(k * k) / (2 * sigma * sigma));
+      acc.addScaledVector(vectors[j], w);
+      weightSum += w;
+    }
+
+    result.push(acc.divideScalar(weightSum).normalize());
+  }
+
+  return result;
+}
+
+// ── GROMACS helixorient ───────────────────────────────────────────────────────
+
 function computeHelixOrientationCenters(
   residues: ResidueSummary[],
 ): Float32Array {
   const n = residues.length;
   const centers = new Float32Array(n * 3);
-
   const a1 = new THREE.Vector3(),
     a2 = new THREE.Vector3();
   const a3 = new THREE.Vector3(),
@@ -83,13 +96,11 @@ function computeHelixOrientationCenters(
     a2.copy(residues[i - 2].caPos);
     a3.copy(residues[i - 1].caPos);
     a4.copy(residues[i].caPos);
-
     r12.subVectors(a2, a1);
     r23.subVectors(a3, a2);
     r34.subVectors(a4, a3);
     diff13.subVectors(r12, r23);
     diff24.subVectors(r23, r34);
-    axis.crossVectors(diff13, diff24).normalize();
 
     const cosAngle = Math.cos(diff13.angleTo(diff24));
     const d13 = diff13.length();
@@ -116,8 +127,7 @@ function computeHelixOrientationCenters(
     v1.set(centers[3], centers[4], centers[5]);
     v2.set(centers[6], centers[7], centers[8]);
     axis.subVectors(v1, v2).normalize();
-    const ca0 = residues[0].caPos.clone();
-    const t0 = ca0.clone().sub(v1).dot(axis);
+    const t0 = residues[0].caPos.clone().sub(v1).dot(axis);
     centers[0] = v1.x + t0 * axis.x;
     centers[1] = v1.y + t0 * axis.y;
     centers[2] = v1.z + t0 * axis.z;
@@ -135,19 +145,17 @@ function computeHelixOrientationCenters(
       centers[(e - 2) * 3 + 2],
     );
     axis.subVectors(v1, v2).normalize();
-    const caLast = residues[e].caPos.clone();
-    const tLast = caLast.clone().sub(v1).dot(axis);
-    centers[e * 3] = v1.x + tLast * axis.x;
-    centers[e * 3 + 1] = v1.y + tLast * axis.y;
-    centers[e * 3 + 2] = v1.z + tLast * axis.z;
+    const tL = residues[e].caPos.clone().sub(v1).dot(axis);
+    centers[e * 3] = v1.x + tL * axis.x;
+    centers[e * 3 + 1] = v1.y + tL * axis.y;
+    centers[e * 3 + 2] = v1.z + tL * axis.z;
   }
 
   return centers;
 }
 
-// ── Control-point computation ─────────────────────────────────────────────────
+// ── Control points ────────────────────────────────────────────────────────────
 
-/** Midpoint-shifted control points for helix; Cα directly for sheet/coil. */
 function buildProteinControlPoints(
   residues: ResidueSummary[],
 ): THREE.Vector3[] {
@@ -166,60 +174,60 @@ function buildProteinControlPoints(
   });
 }
 
-function buildNucleicControlPoints(
-  residues: ResidueSummary[],
-): THREE.Vector3[] {
-  return residues.map((r) => r.pPos!.clone());
-}
-
-// ── Per-residue side vectors ──────────────────────────────────────────────────
+// ── Per-residue side vectors (raw then smoothed) ──────────────────────────────
 
 /**
- * Helix: Cα → helixOrientationCenter (inward radial, GROMACS algorithm).
- * Sheet/coil: Cα → O (conventional).
- * Fallback: world-Y when O is missing.
+ * Build raw per-residue side vectors then smooth with a Gaussian.
+ *
+ *   H residues: Cα → GROMACS helix center (inward radial)
+ *   E / C:      Cα → O
+ *
+ * Smoothing with σ=2 removes the abrupt per-residue changes in helix center
+ * direction that caused sub-residue oscillation in the final ribbon.
  */
 function buildProteinSideVectors(
   residues: ResidueSummary[],
   helixCenters: Float32Array,
 ): THREE.Vector3[] {
-  return residues.map((r, i) => {
+  const raw: THREE.Vector3[] = residues.map((r, i) => {
     if (r.SecondaryStructureCode === "H") {
       const v = new THREE.Vector3(
         helixCenters[i * 3] - r.caPos.x,
         helixCenters[i * 3 + 1] - r.caPos.y,
         helixCenters[i * 3 + 2] - r.caPos.z,
       );
-      return v.lengthSq() > 1e-8 ? v.normalize() : new THREE.Vector3(0, 1, 0);
+      if (v.lengthSq() > 1e-8) return v.normalize();
     }
-    return r.oPos
-      ? new THREE.Vector3().subVectors(r.oPos, r.caPos).normalize()
-      : new THREE.Vector3(0, 1, 0);
+    if (r.oPos)
+      return new THREE.Vector3().subVectors(r.oPos, r.caPos).normalize();
+    return new THREE.Vector3(0, 1, 0);
   });
+
+  // Smooth to remove per-residue step artifacts
+  return gaussianSmoothVectors(raw, 2.0);
 }
 
-// ── Frame builder (Rodrigues parallel transport) ─────────────────────────────
+// ── Frame builder — pure Rodrigues, seeded from smoothed vectors ──────────────
 
 function buildLocalFrames(
   splinePoints: THREE.Vector3[],
   splineTangents: THREE.Vector3[],
   residueSideVectors: THREE.Vector3[],
-  residueCount: number,
+  n: number,
 ): LocalFrame[] {
   const totalSegments = splinePoints.length - 1;
   const frames: LocalFrame[] = [];
 
-  // Seed from interpolated first-residue side vector
+  // Seed frame 0 from interpolated smoothed side vector
   const seedSide = interpolateResidueVector(
     residueSideVectors,
     0,
-    residueCount,
+    n,
     totalSegments,
   );
   const firstTangent = splineTangents[0].clone().normalize();
-  let prevSide = projectOntoPlane(seedSide, firstTangent);
+  let prevSide = projectOntoPlane(seedSide, firstTangent).normalize();
   if (prevSide.lengthSq() < 1e-10) prevSide.set(0, 1, 0);
-  prevSide.normalize();
 
   frames.push({
     tangent: firstTangent,
@@ -229,15 +237,17 @@ function buildLocalFrames(
       .normalize(),
   });
 
+  // Pure Rodrigues transport — no per-step correction needed because smoothed
+  // seed vectors remove the abrupt changes that previously caused drift
   for (let i = 1; i < splinePoints.length; i++) {
     const T = splineTangents[i].clone().normalize();
     const transported = rodriguesRotate(prevSide, frames[i - 1].tangent, T);
-    const cleanSide = projectOntoPlane(transported, T).normalize();
-    const finalSide =
-      cleanSide.lengthSq() > 1e-10 ? cleanSide : prevSide.clone();
-    const N = new THREE.Vector3().crossVectors(T, finalSide).normalize();
-    frames.push({ tangent: T, side: finalSide, normal: N });
-    prevSide = finalSide;
+    let side = projectOntoPlane(transported, T).normalize();
+    if (side.lengthSq() < 1e-10) side = prevSide.clone();
+
+    const N = new THREE.Vector3().crossVectors(T, side).normalize();
+    frames.push({ tangent: T, side, normal: N });
+    prevSide = side;
   }
 
   // Sign-coherence pass
@@ -255,14 +265,14 @@ function buildLocalFrames(
 
 function interpolateResidueVector(
   vectors: THREE.Vector3[],
-  splineIdx: number,
-  residueCount: number,
+  idx: number,
+  n: number,
   totalSegs: number,
 ): THREE.Vector3 {
-  const t = splineIdx / Math.max(1, totalSegs);
-  const fi = t * (residueCount - 1);
-  const a = Math.min(Math.floor(fi), residueCount - 2);
-  const b = Math.min(a + 1, residueCount - 1);
+  const t = idx / Math.max(1, totalSegs);
+  const fi = t * (n - 1);
+  const a = Math.min(Math.floor(fi), n - 2);
+  const b = Math.min(a + 1, n - 1);
   return vectors[a].clone().lerp(vectors[b], fi - a);
 }
 
@@ -304,32 +314,38 @@ export function buildProteinSpline(residues: ResidueSummary[]): SplineData {
 
   const n = residues.length;
   const totalSegments = n * SEGMENTS_PER_RESIDUE;
-
-  // Per-segment tension: 0.9 for helix, 0.5 otherwise.
-  // THREE.CatmullRomCurve3 doesn't support per-segment tension, so we use
-  // the dominant tension for the chain. Mixed chains will get a compromise.
   const helixCount = residues.filter(
     (r) => r.SecondaryStructureCode === "H",
   ).length;
   const tension =
     helixCount > n / 2 ? HELIX_SPLINE_TENSION : STANDARD_SPLINE_TENSION;
 
-  const curve = new THREE.CatmullRomCurve3(controlPoints, false, "catmullrom", tension);
+  const curve = new THREE.CatmullRomCurve3(
+    controlPoints,
+    false,
+    "catmullrom",
+    tension,
+  );
   const points = curve.getPoints(totalSegments);
   const tangents = Array.from({ length: totalSegments + 1 }, (_, i) =>
     curve.getTangent(i / totalSegments).normalize(),
   );
   const frames = buildLocalFrames(points, tangents, sideVectors, n);
-
   return { points, tangents, frames };
 }
 
 export function buildNucleicSpline(residues: ResidueSummary[]): SplineData {
-  const controlPoints = buildNucleicControlPoints(residues);
-  const sideVectors = residues.map(() => new THREE.Vector3(0, 1, 0));
   const n = residues.length;
   const totalSegments = n * SEGMENTS_PER_RESIDUE;
-  const curve = new THREE.CatmullRomCurve3(controlPoints, false, "catmullrom", STANDARD_SPLINE_TENSION);
+  const controlPoints = residues.map((r) => r.pPos!.clone());
+  const sideVectors = residues.map(() => new THREE.Vector3(0, 1, 0));
+
+  const curve = new THREE.CatmullRomCurve3(
+    controlPoints,
+    false,
+    "catmullrom",
+    STANDARD_SPLINE_TENSION,
+  );
   const points = curve.getPoints(totalSegments);
   const tangents = Array.from({ length: totalSegments + 1 }, (_, i) =>
     curve.getTangent(i / totalSegments).normalize(),

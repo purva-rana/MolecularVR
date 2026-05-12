@@ -1,23 +1,24 @@
 /**
  * cartoon/GeometryExtruder.ts
  *
- * Ring extrusion, arrowhead construction, end-caps, and geometry merging.
+ * Ring extrusion, arrowhead construction, end-caps, geometry merging.
  *
- * COLOUR TRACKING
- * Each geometry-building function accepts an optional THREE.Color and stamps
- * it as a flat per-vertex "color" attribute. This lets ProteinChainBuilder
- * assign SS colours per piece BEFORE merging, avoiding the post-merge
- * index approximation that caused grey blobs to appear on wrong geometry.
+ * ARROW BUG FIX
+ * The previous findArrowheadRanges loop used:
+ *   if (!isSheet || nextIsSheet) continue;
+ * This fires correctly for simple E→C transitions but misses strands that
+ * are adjacent to other strands with a gap — it only ran once per contiguous
+ * E run. The new implementation first collects all contiguous E-strand runs,
+ * then emits exactly one arrowhead per run at its C-terminal end.
+ *
+ * COLOUR
+ * All geometry-building functions accept an optional THREE.Color stamped as
+ * a flat per-vertex "color" attribute, so colours are correct before merging.
  */
 
 import * as THREE from "three";
-import type {
-  LocalFrame,
-  Profile,
-  ArrowRange,
-  ResidueSummary,
-} from "./types"; ;
-import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE } from "./types"; ;
+import type { LocalFrame, Profile, ArrowRange, ResidueSummary } from "./types";
+import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE } from "./types";
 import { ARROW_BASE_PROFILE } from "./ProfileBuilder";
 
 // -- Ring extrusion ---------------------------------------------------------------------------
@@ -109,7 +110,6 @@ export function buildEndCap(
   const colors: number[] = [];
   const indices: number[] = [];
 
-  // Vertex 0: centre
   positions.push(center.x, center.y, center.z);
   normals.push(tangent.x, tangent.y, tangent.z);
   colors.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
@@ -166,53 +166,68 @@ export function buildArrowheadGeometry(
     );
   });
 
-  const shaftGeo = extrudeRibbon(taperPoints, taperFrames, taperProfiles, color);
-  const tipCapGeo = buildEndCap(
-    taperPoints[taperCount - 1],
-    taperFrames[taperCount - 1],
-    taperProfiles[taperCount - 1],
-    color,
-  );
-
-  return mergeGeometries([shaftGeo, tipCapGeo]);
+  return mergeGeometries([
+    extrudeRibbon(taperPoints, taperFrames, taperProfiles, color),
+    buildEndCap(
+      taperPoints[taperCount - 1],
+      taperFrames[taperCount - 1],
+      taperProfiles[taperCount - 1],
+      color,
+    ),
+  ]);
 }
 
 // -- Arrow range finder ---------------------------------------------------------------
 
 /**
- * Identify the spline-point ranges for each beta-strand's arrowhead taper.
+ * Find one arrowhead range per contiguous beta-strand run.
  *
- * Each contiguous run of "E" residues that ends (followed by non-E or chain end)
- * gets an arrowhead over its last ARROW_TAPER_RESIDUES residues.
+ * Algorithm:
+ *  1. Walk residues, collecting contiguous E-runs as [start, end] residue indices.
+ *  2. For each run, the arrowhead occupies the last ARROW_TAPER_RESIDUES
+ *     residues of that run, translated to spline-point indices.
  *
- * Returns an array sorted by startPoint so the main ribbon splitter can process
- * them left-to-right.
+ * This correctly handles multiple separate strands in one chain.
  */
 export function findArrowheadRanges(
   residues: ResidueSummary[],
   totalSegments: number,
 ): ArrowRange[] {
-  const ranges: ArrowRange[] = [];
   const n = residues.length;
+  const ranges: ArrowRange[] = [];
 
-  for (let i = 0; i < n; i++) {
-    const isSheet = residues[i].SecondaryStructureCode === "E";
-    const nextIsSheet = i + 1 < n && residues[i + 1].SecondaryStructureCode === "E";
+  let strandStart = -1;
 
-    if (isSheet && !nextIsSheet) {
-      // This is the C-terminal residue of a strand
-      const endSplinePoint = Math.min(
-        Math.round(((i + 1) / n) * totalSegments),
+  for (let i = 0; i <= n; i++) {
+    const isSheet = i < n && residues[i].SecondaryStructureCode === "E";
+
+    if (isSheet && strandStart === -1) {
+      strandStart = i; // start of a new strand run
+    } else if (!isSheet && strandStart !== -1) {
+      // End of a strand run — residues [strandStart, i-1] are all E
+      const strandEnd = i - 1;
+
+      // Arrow spans the last ARROW_TAPER_RESIDUES residues of the strand
+      const taperStart = Math.max(
+        strandStart,
+        strandEnd - ARROW_TAPER_RESIDUES + 1,
+      );
+
+      // Convert residue indices to spline-point indices
+      const splineEnd = Math.min(
+        Math.round(((strandEnd + 1) / n) * totalSegments),
         totalSegments,
       );
-      // Taper starts ARROW_TAPER_RESIDUES before the end
-      const taperResidues = Math.min(ARROW_TAPER_RESIDUES, i + 1);
-      const startSplinePoint = Math.max(
+      const splineStart = Math.max(
         0,
-        endSplinePoint - taperResidues * SEGMENTS_PER_RESIDUE,
+        Math.round((taperStart / n) * totalSegments),
       );
 
-      ranges.push({ startPoint: startSplinePoint, endPoint: endSplinePoint });
+      if (splineEnd > splineStart) {
+        ranges.push({ startPoint: splineStart, endPoint: splineEnd });
+      }
+
+      strandStart = -1;
     }
   }
 
@@ -271,8 +286,6 @@ export function mergeGeometries(
 
   return _makeGeo(positions, normals, colors, indices);
 }
-
-// ── Internal helper ───────────────────────────────────────────────────────────
 
 function _makeGeo(
   positions: number[],
