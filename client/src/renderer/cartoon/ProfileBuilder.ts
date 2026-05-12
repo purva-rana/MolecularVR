@@ -14,13 +14,13 @@
  */
 
 import * as THREE from "three";
-import type { Profile, SecondaryStructureCode, ResidueSummary } from "../../shared/types";
+import type { Profile, SecondaryStructureCode, ResidueSummary } from "./types"; ;
 import {
   HELIX_HALF_WIDTH, HELIX_HALF_HEIGHT, HELIX_SIDES,
   SHEET_HALF_WIDTH, SHEET_HALF_HEIGHT, ARROW_SCALE,
   COIL_RADIUS, COIL_SIDES,
   UNIFIED_RING_SIZE, SS_BLEND_FRACTION,
-} from "../../shared/types";
+} from "./types"; ;
 
 // ── Base profile shapes ───────────────────────────────────────────────────────
 

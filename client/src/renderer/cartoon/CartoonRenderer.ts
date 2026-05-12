@@ -17,7 +17,7 @@
 
 import * as THREE from "three";
 import type { Atom } from "../../molstar/molstarUtils"; 
-import type { SecondaryStructureCode } from "../../shared/types"; 
+import type { SecondaryStructureCode } from "./types"; 
 import { buildResidueSummaries } from "./ResidueSummary";
 import { buildProteinChainGeometry } from "./ProteinChainBuilder";
 import { buildNucleicChainGeometry } from "./NucleicAcidChainBuilder";

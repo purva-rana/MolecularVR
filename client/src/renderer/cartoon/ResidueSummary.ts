@@ -14,7 +14,7 @@
 
 import * as THREE from "three";
 import type { Atom } from "../../molstar/molstarUtils"; // adjust path to match your project
-import type { ResidueSummary, SecondaryStructureCode, MoleculeType } from "../../shared/types";
+import type { ResidueSummary, SecondaryStructureCode, MoleculeType } from "./types"; ;
 
 // -- Residue-name lookup tables ---------------------------------------------------------------
 

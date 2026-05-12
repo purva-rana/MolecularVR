@@ -28,8 +28,8 @@
  */
 
 import * as THREE from "three";
-import type { ResidueSummary, SecondaryStructureCode } from "../../shared/types";
-import { SEGMENTS_PER_RESIDUE } from "../../shared/types";
+import type { ResidueSummary, SecondaryStructureCode } from "./types"; ;
+import { SEGMENTS_PER_RESIDUE } from "./types"; ;
 import { buildProteinSpline } from "./SplineBuilder";
 import { buildBlendedProfiles } from "./ProfileBuilder";
 import {

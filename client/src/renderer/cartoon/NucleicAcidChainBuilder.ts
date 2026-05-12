@@ -17,11 +17,11 @@
  */
 
 import * as THREE from "three";
-import type { ResidueSummary, MoleculeType } from "../../shared/types";
+import type { ResidueSummary, MoleculeType } from "./types"; ;
 import { buildNucleicSpline } from "./SplineBuilder";
 import { buildNucleicProfiles } from "./ProfileBuilder";
 import { extrudeRibbon, buildEndCap, mergeGeometries } from "./GeometryExtruder";
-import { SEGMENTS_PER_RESIDUE } from "../../shared/types";
+import { SEGMENTS_PER_RESIDUE } from "./types"; ;
 
 /** DNA and RNA tube colors (RGB 0–1 range). */
 const DNA_COLOR = new THREE.Color(0xff8800); // orange

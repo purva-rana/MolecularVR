@@ -30,12 +30,12 @@
  */
 
 import * as THREE from "three";
-import type { ResidueSummary, LocalFrame } from "../../shared/types";
+import type { ResidueSummary, LocalFrame } from "./types"; ;
 import {
   SEGMENTS_PER_RESIDUE,
   HELIX_SPLINE_TENSION,
   STANDARD_SPLINE_TENSION,
-} from "../../shared/types";
+} from "./types";
 
 // -- GROMACS helixorient: per-residue helix axis centers ----------------------------------
 
