@@ -1,3 +1,10 @@
+/**
+ * server/db/database.ts
+ *
+ * SQLite schema + query helpers.
+ * Added: p_indices (nucleic acid P atoms) and molecule_types (chain→type map).
+ */
+
 import Database from "better-sqlite3";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -49,9 +56,27 @@ function initSchema(db: Database.Database): void {
       -- JSON array of 'H'/'E'/'C' per residue from DSSP frame 0. NULL if unavailable.
       secondary_structure  TEXT,
       -- JSON array of CA atom indices (into the full atom array), protein only.
-      ca_indices           TEXT    NOT NULL DEFAULT '[]'
+      ca_indices           TEXT    NOT NULL DEFAULT '[]',
+       -- JSON [int,...] of P atom indices (nucleic acid)
+      p_indices           TEXT    NOT NULL DEFAULT '[]',
+      -- JSON {"chainId":"protein"|"dna"|"rna"|"unknown",...}
+      molecule_types      TEXT    NOT NULL DEFAULT '{}'
     );
   `);
+
+  
+  // Non-destructive migration: add new columns if they don't exist yet
+  // (handles existing databases created before this schema update)
+  const existingCols = (db.prepare("PRAGMA table_info(trajectory_data)").all() as any[])
+    .map((c: any) => c.name as string);
+
+  if (!existingCols.includes("p_indices")) {
+    db.exec(`ALTER TABLE trajectory_data ADD COLUMN p_indices TEXT NOT NULL DEFAULT '[]'`);
+  }
+  if (!existingCols.includes("molecule_types")) {
+    db.exec(`ALTER TABLE trajectory_data ADD COLUMN molecule_types TEXT NOT NULL DEFAULT '{}'`);
+  }
+
 }
 
 // -- Session queries -----------------------------------------------------------
@@ -104,17 +129,21 @@ export function saveTrajectoryData(
   framesBlob: Buffer,
   secondaryStructure: string[] | null,
   caIndices: number[],
+  pIndices: number[],
+  moleculeTypes: Record<string, string>
 ): void {
   getDb()
     .prepare(
-      `INSERT INTO trajectory_data (session_id, atom_count, frame_count, frames_blob, secondary_structure, ca_indices)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO trajectory_data (session_id, atom_count, frame_count, frames_blob, secondary_structure, ca_indices, p_indices, molecule_types)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET
          atom_count  = excluded.atom_count,
          frame_count = excluded.frame_count,
          frames_blob = excluded.frames_blob,
          secondary_structure = excluded.secondary_structure,
-         ca_indices          = excluded.ca_indices`,
+         ca_indices          = excluded.ca_indices,
+         p_indices           = excluded.p_indices,
+         molecule_types      = excluded.molecule_types`,
     )
     .run(
       sessionId,
@@ -123,13 +152,15 @@ export function saveTrajectoryData(
       framesBlob,
       secondaryStructure ? JSON.stringify(secondaryStructure) : null,
       JSON.stringify(caIndices),
+      JSON.stringify(pIndices),
+      JSON.stringify(moleculeTypes),
     );
 }
 
 export function getTrajectoryData(sessionId: string) {
   return getDb()
     .prepare(
-      `SELECT atom_count, frame_count, frames_blob, secondary_structure, ca_indices FROM trajectory_data WHERE session_id = ?`,
+      `SELECT atom_count, frame_count, frames_blob, secondary_structure, ca_indices, p_indices, molecule_types FROM trajectory_data WHERE session_id = ?`,
     )
     .get(sessionId) as
     | {
@@ -138,6 +169,8 @@ export function getTrajectoryData(sessionId: string) {
         frames_blob: Buffer;
         secondary_structure: string | null;
         ca_indices: string;
+        p_indices: string;
+        molecule_types: string;
       }
     | undefined;
 }

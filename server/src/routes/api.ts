@@ -1,3 +1,10 @@
+/**
+ * server/routes/api.ts
+ *
+ * Express routes. Updated to return pIndices and moleculeTypes from both
+ * /api/trajectory and /api/ss so the client can render nucleic acids.
+ */
+
 import { Router, type Request, type Response } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -17,15 +24,17 @@ import {
 import { upload } from "../services/uploadMiddleware.js";
 import fs from "fs/promises";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DSSP_ONLY_SCRIPT = path.join(__dirname, "../../dssp_only.py");
 import type {
   SessionStatusResponse,
   InitSessionResponse,
   TrajectoryDataResponse,
   SecondaryStructureCode,
+  SecondaryStructureResponse,
+  MoleculeTypeCode,
 } from "../shared/types.js";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DSSP_ONLY_SCRIPT = path.join(__dirname, "../../dssp_only.py");
 export const apiRouter = Router();
 
 const SESSION_ID_REGEX = /^[a-f0-9]{64}$/;
@@ -223,6 +232,8 @@ apiRouter.get("/trajectory/:sessionId", (req: Request, res: Response) => {
     : null;
 
   const caIndices = JSON.parse(data.ca_indices) as number[];
+  const pIndices = JSON.parse(data.p_indices) as number[];
+  const moleculeTypes = JSON.parse(data.molecule_types) as Record<string, MoleculeTypeCode>;
 
   const response: TrajectoryDataResponse = {
     atomCount: data.atom_count,
@@ -230,6 +241,8 @@ apiRouter.get("/trajectory/:sessionId", (req: Request, res: Response) => {
     frames: base64Frames,
     secondaryStructure,
     caIndices,
+    pIndices,
+    moleculeTypes,
   };
 
   res.json(response);
@@ -238,7 +251,7 @@ apiRouter.get("/trajectory/:sessionId", (req: Request, res: Response) => {
 // -- POST /api/ss --------------------------------------------------------------
 // Accepts multipart/form-data with a single "topology" file.
 // Runs DSSP synchronously (no trajectory iteration) and returns SS assignment.
-// Used when only a topology is uploaded — no trajectory polling needed.
+// Used when only a topology is uploaded - no trajectory polling needed.
 apiRouter.post(
   "/ss",
   upload.fields([{ name: "topology", maxCount: 1 }]),
@@ -263,10 +276,7 @@ apiRouter.post(
   },
 );
 
-function runDsspOnly(topologyPath: string): Promise<{
-  secondaryStructure: string[] | null;
-  caIndices: number[];
-}> {
+function runDsspOnly(topologyPath: string): Promise<SecondaryStructureResponse> {
   return new Promise((resolve, reject) => {
     const python = spawn("python3", [DSSP_ONLY_SCRIPT, topologyPath]);
 
@@ -277,7 +287,11 @@ function runDsspOnly(topologyPath: string): Promise<{
       stdout += chunk.toString();
     });
     python.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
+      const text = chunk.toString();
+      stderr += text;
+
+      // LIVE PYTHON LOGGING
+      process.stderr.write(text);
     });
 
     python.on("close", (code) => {
@@ -286,7 +300,7 @@ function runDsspOnly(topologyPath: string): Promise<{
         return;
       }
       try {
-        resolve(JSON.parse(stdout));
+        resolve(JSON.parse(stdout) as SecondaryStructureResponse);
       } catch {
         reject(
           new Error(`Failed to parse dssp_only output.\nstdout: ${stdout}`),

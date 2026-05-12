@@ -1,3 +1,10 @@
+/**
+ * server/services/trajectoryParser.ts
+ *
+ * Spawns parse_trajectory.py and writes results to the database.
+ * Now threads pIndices and moleculeTypes through the pipeline.
+ */
+
 import { spawn } from "child_process";
 import { encode } from "@msgpack/msgpack";
 import path from "path";
@@ -43,7 +50,7 @@ export function parseTrajectoryAsync(
   topologyPath: string,
   trajectoryPath: string,
 ): void {
-  // Fire and forget — caller doesn't await this
+  // Fire and forget - caller doesn't await this
   void _parse(sessionId, topologyPath, trajectoryPath);
 }
 
@@ -53,14 +60,14 @@ async function _parse(
   trajectoryPath: string,
 ): Promise<void> {
   const claimed = claimParsingSlot(sessionId);
-  if (!claimed){
+  if (!claimed) {
     //cleanup redundant files from duplicate request
     await Promise.all([
       fs.unlink(topologyPath).catch(() => {}),
       fs.unlink(trajectoryPath).catch(() => {}),
     ]);
     return; // another process already owns this parse
-  } 
+  }
 
   const session = getSession(sessionId);
   if (!session) return;
@@ -79,6 +86,8 @@ async function _parse(
       encodedBlob,
       result.secondaryStructure,
       result.caIndices,
+      result.pIndices,
+      result.moleculeTypes,
     );
 
     await Promise.all([
@@ -102,6 +111,8 @@ interface ParseResult {
   frames: number[][]; // frames[i] = flat float array [x,y,z, x,y,z, ...]
   secondaryStructure: string[] | null;
   caIndices: number[];
+  pIndices: number[];
+  moleculeTypes: Record<string, string>;
 }
 
 function runPythonParser(
@@ -123,16 +134,16 @@ function runPythonParser(
     });
 
     python.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
+      const text = chunk.toString();
+      stderr += text;
+
+      // LIVE PYTHON LOGGING
+      process.stderr.write(text);
     });
 
     python.on("close", (code) => {
       if (code !== 0) {
-        reject(
-          new Error(
-            `Python parser exited with code ${code}.\nstderr: ${stderr}`,
-          ),
-        );
+        reject(new Error(`Python parser exited ${code}.\nstderr: ${stderr}`));
         return;
       }
 

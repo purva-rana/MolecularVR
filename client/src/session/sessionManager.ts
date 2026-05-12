@@ -1,9 +1,19 @@
+/**
+ * client/src/session/sessionManager.ts
+ *
+ * Manages server communication for session lifecycle, file upload,
+ * trajectory polling, and data retrieval.
+ * Updated to return pIndices and moleculeTypes from trajectory/SS fetches.
+ */
+
 import type {
   InitSessionResponse,
   SessionStatusResponse,
   TrajectoryDataResponse,
   SecondaryStructureCode,
-} from "../shared/types.js";
+  SecondaryStructureResponse,
+  MoleculeTypeCode,
+} from "../shared/types";
 import type { TrajectoryFrame } from "../World/TrajectoryPlayer";
 
 const SERVER_BASE = import.meta.env.VITE_SERVER_URL || "";
@@ -39,7 +49,7 @@ export class SessionManager {
       new TextEncoder().encode(raw),
     );
     const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
   }
 
   getStoredSessionId(): string | null {
@@ -162,6 +172,8 @@ export class SessionManager {
     frames: TrajectoryFrame[];
     secondaryStructure: SecondaryStructureCode[] | null;
     caIndices: number[];
+    pIndices: number[];
+    moleculeTypes: Record<string, MoleculeTypeCode>;
   }> {
     const res = await fetch(`${SERVER_BASE}/api/trajectory/${sessionId}`);
     if (!res.ok)
@@ -186,6 +198,8 @@ export class SessionManager {
       secondaryStructure:
         (data.secondaryStructure as SecondaryStructureCode[] | null) ?? null,
       caIndices: data.caIndices ?? [],
+      pIndices: data.pIndices ?? [],
+      moleculeTypes: data.moleculeTypes ?? {},
     };
   }
 
@@ -196,6 +210,8 @@ export class SessionManager {
   ): Promise<{
     secondaryStructure: SecondaryStructureCode[] | null;
     caIndices: number[];
+    pIndices: number[];
+    moleculeTypes: Record<string, MoleculeTypeCode>;
   }> {
     const formData = new FormData();
     formData.append("topology", topologyFile);
@@ -213,14 +229,13 @@ export class SessionManager {
       );
     }
 
-    const data = (await res.json()) as {
-      secondaryStructure: string[] | null;
-      caIndices: number[];
-    };
+    const data = (await res.json()) as SecondaryStructureResponse;
     return {
       secondaryStructure:
         (data.secondaryStructure as SecondaryStructureCode[] | null) ?? null,
       caIndices: data.caIndices ?? [],
+      pIndices: data.pIndices ?? [],
+      moleculeTypes: data.moleculeTypes ?? {},
     };
   }
 }

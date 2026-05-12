@@ -1,7 +1,24 @@
-// Shared types used by both client and server.
-// Client imports from ../../../shared/types, server imports locally.
+/**
+ * shared/types.ts
+ *
+ * Types shared between server (Node) and client (browser).
+ * Update both sides whenever these change.
+ */
 
+export type SecondaryStructureCode = "H" | "E" | "C";
 export type TrajectoryStatus = "pending" | "parsing" | "done" | "error";
+
+/** Per-chain molecule type string. Matches MoleculeType in cartoon/types.ts. */
+export type MoleculeTypeCode = "protein" | "dna" | "rna" | "unknown";
+
+// -- Session endpoints ----------------------------------------------------------
+
+export interface InitSessionResponse {
+  sessionId: string;
+  trajectoryStatus: TrajectoryStatus;
+  atomCount: number | null;
+  frameCount: number | null;
+}
 
 export interface SessionStatusResponse {
   sessionId: string;
@@ -11,24 +28,28 @@ export interface SessionStatusResponse {
   errorMessage: string | null;
 }
 
-export interface InitSessionResponse {
-  sessionId: string;
-  trajectoryStatus: TrajectoryStatus;
-  atomCount: number | null;
-  frameCount: number | null;
-}
+// -- Trajectory data endpoint -------------------------------------------------
 
-// Wire format for trajectory data sent from server to client.
-// Frames are flattened: frames[i] = Float32Array of length atomCount*3
 export interface TrajectoryDataResponse {
-  atomCount: number;
+  atomCount:  number;
   frameCount: number;
-  // Each frame is a base64-encoded float32 array (atomCount * 3 * 4 bytes)
+  /** Base64-encoded Float32Array per frame: [x0,y0,z0, x1,y1,z1, ...] */
   frames: string[];
-  // Secondary structure per residue from DSSP on frame 0. Null if unavailable (e.g. ligand-only).
+  /** Per-protein-residue SS codes from DSSP frame 0, or null. */
   secondaryStructure: SecondaryStructureCode[] | null;
-  // Atom indices (into the full atom array) of backbone CA atoms, protein only.
+  /** Atom indices (into full atom array) for protein Cα atoms. */
   caIndices: number[];
+  /** Atom indices (into full atom array) for nucleic acid P atoms. */
+  pIndices: number[];
+  /** Map of chainId → molecule type, e.g. { "A": "protein", "B": "dna" } */
+  moleculeTypes: Record<string, MoleculeTypeCode>;
 }
 
-export type SecondaryStructureCode = "H" | "E" | "C";
+// -- /api/ss endpoint -------------------------------------------------
+
+export interface SecondaryStructureResponse {
+  secondaryStructure: SecondaryStructureCode[] | null;
+  caIndices: number[];
+  pIndices: number[];
+  moleculeTypes: Record<string, MoleculeTypeCode>;
+}
