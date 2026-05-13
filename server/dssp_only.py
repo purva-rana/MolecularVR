@@ -95,6 +95,45 @@ def main():
         )
 
         if len(protein) > 0:
+
+            # ------------------------------------------------------------------
+            # GRO/GROMACS compatibility fix:
+            #
+            # Many GRO files use:
+            #   OC1 / OC2
+            #
+            # instead of canonical:
+            #   O / OXT
+            #
+            # DSSP explicitly searches for backbone atom name "O".
+            # Without normalization, terminal residues appear incomplete.
+            # ------------------------------------------------------------------
+
+            renamed_atoms = []
+
+            for atom in protein.atoms:
+
+                # Preserve original name for restoration later
+                renamed_atoms.append((atom, atom.name))
+
+                if atom.name == "OC1":
+                    atom.name = "O"
+
+                elif atom.name == "OC2":
+                    atom.name = "OXT"
+
+            # Debug backbone counts after normalization
+            n_count = len(protein.select_atoms("name N"))
+            ca_count = len(protein.select_atoms("name CA"))
+            c_count = len(protein.select_atoms("name C"))
+            o_count = len(protein.select_atoms("name O"))
+
+            print(
+                f"[DEBUG] normalized backbone counts "
+                f"N={n_count} CA={ca_count} C={c_count} O={o_count}",
+                file=sys.stderr
+            )
+
             ca_atoms = protein.select_atoms("name CA")
             ca_indices = ca_atoms.indices.tolist()
 
@@ -113,6 +152,13 @@ def main():
 
                 secondary_structure = normalized
 
+                print(
+                    f"[dssp_only] DSSP succeeded for "
+                    f"{len(secondary_structure)} residues",
+                    file=sys.stderr
+                )
+
+
             except Exception as dssp_err:
                 # Incomplete backbone (missing O atoms, etc.) — fall back to all-coil.
                 # Cartoon rendering still works; helix/sheet styling is just absent.
@@ -121,6 +167,11 @@ def main():
                 print(
                     "[dssp_only] Falling back to all-coil secondary structure", file=sys.stderr)
                 secondary_structure = ["C"] * len(ca_indices)
+            
+            finally:
+                # Restore original atom names so Universe is unchanged
+                for atom, original_name in renamed_atoms:
+                    atom.name = original_name
 
     except Exception as e:
         print(f"[dssp_only] Protein selection failed: {e}", file=sys.stderr)
