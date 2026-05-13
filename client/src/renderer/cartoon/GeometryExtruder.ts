@@ -31,20 +31,21 @@ import { ARROW_BASE_PROFILE } from "./ProfileBuilder";
  * @param frames        Local coordinate frame at each spline point.
  * @param profiles      2D cross-section profile at each spline point.
  *                      All profiles must have the same vertex count.
- * @param color  Optional flat colour stamped onto every vertex. Pass THREE.Color
- *               so ProteinChainBuilder can colour each SS segment correctly.
+ * @param colors        One THREE.Color per spline point. Allows a single
+ *                      extrudeRibbon call to span SS boundaries without
+ *                      cutting the mesh — eliminating transition kinks.
  */
 export function extrudeRibbon(
   splinePoints: THREE.Vector3[],
   frames: LocalFrame[],
   profiles: Profile[],
-  color?: THREE.Color,
+  colors: THREE.Color[],
 ): THREE.BufferGeometry {
   const ringSize = profiles[0].length;
   const pointCount = splinePoints.length;
   const positions: number[] = [];
   const normals: number[] = [];
-  const colors: number[] = [];
+  const vertexColors: number[] = [];
   const indices: number[] = [];
 
   // -- Build one vertex ring per spline point ------------------------------------------------
@@ -52,6 +53,7 @@ export function extrudeRibbon(
     const { side, normal } = frames[i];
     const profile = profiles[i];
     const center = splinePoints[i];
+    const c = colors[i] ?? new THREE.Color(1, 1, 1);
 
     for (let j = 0; j < ringSize; j++) {
       const p = profile[j];
@@ -68,7 +70,7 @@ export function extrudeRibbon(
       const nz = side.z * p.x + normal.z * p.y;
       const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       normals.push(nx / len, ny / len, nz / len);
-      colors.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
+      vertexColors.push(c.r, c.g, c.b);
     }
   }
 
@@ -83,7 +85,7 @@ export function extrudeRibbon(
     }
   }
 
-  return _makeGeo(positions, normals, colors, indices);
+  return _makeGeo(positions, normals, vertexColors, indices);
 }
 
 // -- Flat end-cap ---------------------------------------------------------------
@@ -166,8 +168,11 @@ export function buildArrowheadGeometry(
     );
   });
 
+  const flatColor = color ?? new THREE.Color(1, 1, 1);
+  const taperColors = taperPoints.map(() => flatColor);
+
   return mergeGeometries([
-    extrudeRibbon(taperPoints, taperFrames, taperProfiles, color),
+    extrudeRibbon(taperPoints, taperFrames, taperProfiles, taperColors),
     buildEndCap(
       taperPoints[taperCount - 1],
       taperFrames[taperCount - 1],

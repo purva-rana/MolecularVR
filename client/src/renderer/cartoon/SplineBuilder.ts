@@ -207,24 +207,49 @@ function buildProteinSideVectors(
   return gaussianSmoothVectors(raw, 2.0);
 }
 
-// ── Frame builder — pure Rodrigues, seeded from smoothed vectors ──────────────
+// ── Frame builder ─────────────────────────────────────────────────────────────
+//
+// Strategy derived from visual testing:
+//   - Pure Rodrigues transport gives the right curl shape but drifts over long helices
+//   - Blend 0.3 toward hint gives right curl + corrects drift, but kinks at SS boundaries
+//     because the hint oscillates where coil Cα→O vectors meet helix center vectors
+//   - Hard-set from hint is wrong: the hint points INWARD (center - Cα, radially),
+//     not tangentially, so hard-setting side from it orients the ribbon face incorrectly
+//
+// Solution: transport + blend toward hint, but only when the hint is stable.
+// "Stable" = at least HELIX_BOUNDARY_GUARD residues away from any SS transition.
+// Near boundaries, fall back to pure transport to avoid kink artifacts.
+
+const HELIX_BOUNDARY_GUARD = 2; // residues on each side of SS boundary to skip blending
+const HELIX_BLEND_STRENGTH = 0.3;
 
 function buildLocalFrames(
   splinePoints: THREE.Vector3[],
   splineTangents: THREE.Vector3[],
   residueSideVectors: THREE.Vector3[],
+  residues: ResidueSummary[],
   n: number,
 ): LocalFrame[] {
   const totalSegments = splinePoints.length - 1;
   const frames: LocalFrame[] = [];
 
-  // Seed frame 0 from interpolated smoothed side vector
-  const seedSide = interpolateResidueVector(
-    residueSideVectors,
-    0,
-    n,
-    totalSegments,
-  );
+  // Pre-compute which residue indices are "interior helix" — far enough from
+  // any SS boundary that the hint vector is stable and worth blending toward.
+  const isHelixInterior = new Uint8Array(n);
+  for (let ri = 0; ri < n; ri++) {
+    if (residues[ri].SecondaryStructureCode !== "H") continue;
+    let nearBoundary = false;
+    for (let d = 1; d <= HELIX_BOUNDARY_GUARD; d++) {
+      const prev = ri - d;
+      const next = ri + d;
+      if (prev >= 0 && residues[prev].SecondaryStructureCode !== "H") { nearBoundary = true; break; }
+      if (next < n  && residues[next].SecondaryStructureCode !== "H") { nearBoundary = true; break; }
+    }
+    if (!nearBoundary) isHelixInterior[ri] = 1;
+  }
+
+  // Seed frame 0
+  const seedSide = interpolateResidueVector(residueSideVectors, 0, n, totalSegments);
   const firstTangent = splineTangents[0].clone().normalize();
   let prevSide = projectOntoPlane(seedSide, firstTangent).normalize();
   if (prevSide.lengthSq() < 1e-10) prevSide.set(0, 1, 0);
@@ -232,25 +257,34 @@ function buildLocalFrames(
   frames.push({
     tangent: firstTangent,
     side: prevSide.clone(),
-    normal: new THREE.Vector3()
-      .crossVectors(firstTangent, prevSide)
-      .normalize(),
+    normal: new THREE.Vector3().crossVectors(firstTangent, prevSide).normalize(),
   });
 
-  // Pure Rodrigues transport — no per-step correction needed because smoothed
-  // seed vectors remove the abrupt changes that previously caused drift
   for (let i = 1; i < splinePoints.length; i++) {
     const T = splineTangents[i].clone().normalize();
+
+    // Rodrigues transport is always the base
     const transported = rodriguesRotate(prevSide, frames[i - 1].tangent, T);
     let side = projectOntoPlane(transported, T).normalize();
     if (side.lengthSq() < 1e-10) side = prevSide.clone();
+
+    // Only blend toward hint in helix interior — avoids kinks at SS boundaries
+    const t = i / Math.max(1, totalSegments);
+    const residueIndex = Math.min(Math.floor(t * n), n - 1);
+    if (isHelixInterior[residueIndex]) {
+      const hint = interpolateResidueVector(residueSideVectors, i, n, totalSegments);
+      const hintProjected = projectOntoPlane(hint, T).normalize();
+      if (hintProjected.lengthSq() > 1e-10) {
+        side = side.clone().lerp(hintProjected, HELIX_BLEND_STRENGTH).normalize();
+      }
+    }
 
     const N = new THREE.Vector3().crossVectors(T, side).normalize();
     frames.push({ tangent: T, side, normal: N });
     prevSide = side;
   }
 
-  // Sign-coherence pass
+  // Sign-coherence pass — prevents sudden 180° flips
   for (let i = 1; i < frames.length; i++) {
     if (frames[i].side.dot(frames[i - 1].side) < 0) {
       frames[i].side.negate();
@@ -330,7 +364,7 @@ export function buildProteinSpline(residues: ResidueSummary[]): SplineData {
   const tangents = Array.from({ length: totalSegments + 1 }, (_, i) =>
     curve.getTangent(i / totalSegments).normalize(),
   );
-  const frames = buildLocalFrames(points, tangents, sideVectors, n);
+  const frames = buildLocalFrames(points, tangents, sideVectors, residues, n);
   return { points, tangents, frames };
 }
 
@@ -350,6 +384,6 @@ export function buildNucleicSpline(residues: ResidueSummary[]): SplineData {
   const tangents = Array.from({ length: totalSegments + 1 }, (_, i) =>
     curve.getTangent(i / totalSegments).normalize(),
   );
-  const frames = buildLocalFrames(points, tangents, sideVectors, n);
+  const frames = buildLocalFrames(points, tangents, sideVectors, residues, n);
   return { points, tangents, frames };
 }

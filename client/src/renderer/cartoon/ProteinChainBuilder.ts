@@ -1,19 +1,15 @@
 /**
  * cartoon/ProteinChainBuilder.ts
  *
- * COLOUR FIX
- * The root cause of mixed colours was that ribbon segments between arrowheads
- * were never SS-homogeneous — a single extrudeRibbon call covered helix+coil
- * or coil+helix stretches, and any single-colour assignment was wrong for part
- * of the segment.
+ * COLOUR + BRIDGE-KINK FIX
+ * The previous extrudeSSHomogeneous split the ribbon into separate extrudeRibbon
+ * calls at every SS boundary. The two meshes shared a boundary ring but had
+ * discontinuous normals, producing a hard lighting crease at every helix↔coil
+ * transition.
  *
- * Fix: split every ribbon segment into SS-homogeneous sub-segments BEFORE
- * calling extrudeRibbon. Each sub-segment covers only spline points whose
- * residue has the same SS code, so the colour passed to extrudeRibbon is
- * always exact. This is what MolStar does: separate geometry per SS type.
- *
- * The arrowhead is kept as a special case (always gold, always at the
- * C-terminal of each E-strand run).
+ * Fix: build a per-point color array (one THREE.Color per spline point) then
+ * call extrudeRibbon exactly once over the full range. A single continuous mesh
+ * has shared normals across SS boundaries — the crease disappears completely.
  */
 
 import * as THREE from "three";
@@ -54,8 +50,17 @@ export function buildProteinChainGeometry(
   // -- Spline + frames ---------------------------------------------------------------
   const { points, frames } = buildProteinSpline(residues);
 
-  // -- Profiles (per spline point, blended at SS transitions) --------------------------   
+  // -- Profiles (per spline point, blended at SS transitions) --------------------------
   const profiles = buildBlendedProfiles(residues, totalSegments);
+
+  // -- Per-point color array — one color per spline point --------------------------------
+  // This replaces the per-SS-segment extrudeRibbon calls. With a single mesh,
+  // normals are shared at SS boundaries and the bridge kink disappears.
+  const pointColors: THREE.Color[] = points.map((_, splineIndex) => {
+    const t = splineIndex / Math.max(1, totalSegments);
+    const residueIndex = Math.min(Math.floor(t * n), n - 1);
+    return SS_COLORS[residues[residueIndex]?.SecondaryStructureCode ?? "C"];
+  });
 
   // -- Find arrowhead zones ---------------------------------------------------------------
   const arrowRanges = findArrowheadRanges(residues, totalSegments);
@@ -76,19 +81,16 @@ export function buildProteinChainGeometry(
   let segmentCursor = 0;
 
   for (const arrowRange of arrowRanges) {
-    // Ribbon from cursor to arrowhead start — split into SS-homogeneous sub-segments
+    // Single ribbon call from cursor to arrowhead start — no SS boundary cuts
     if (arrowRange.startPoint > segmentCursor + 1) {
-      const ribbonPieces = extrudeSSHomogeneous(
-        points,
-        frames,
-        profiles,
-        residues,
-        segmentCursor,
-        arrowRange.startPoint,
-        totalSegments,
-        n,
+      geometryPieces.push(
+        extrudeRibbon(
+          points.slice(segmentCursor, arrowRange.startPoint + 1),
+          frames.slice(segmentCursor, arrowRange.startPoint + 1),
+          profiles.slice(segmentCursor, arrowRange.startPoint + 1),
+          pointColors.slice(segmentCursor, arrowRange.startPoint + 1),
+        ),
       );
-      geometryPieces.push(...ribbonPieces);
     }
 
     geometryPieces.push(
@@ -99,26 +101,23 @@ export function buildProteinChainGeometry(
 
   // Remaining ribbon after last arrowhead (or whole ribbon if no arrows)
   if (segmentCursor < points.length - 1) {
-    const ribbonPieces = extrudeSSHomogeneous(
-      points,
-      frames,
-      profiles,
-      residues,
-      segmentCursor,
-      points.length - 1,
-      totalSegments,
-      n,
+    geometryPieces.push(
+      extrudeRibbon(
+        points.slice(segmentCursor),
+        frames.slice(segmentCursor),
+        profiles.slice(segmentCursor),
+        pointColors.slice(segmentCursor),
+      ),
     );
-    geometryPieces.push(...ribbonPieces);
   }
 
   // C-terminus cap
-  const last = points.length - 1;
+  const lastIndex = points.length - 1;
   geometryPieces.push(
     buildEndCap(
-      points[last],
-      frames[last],
-      profiles[last],
+      points[lastIndex],
+      frames[lastIndex],
+      profiles[lastIndex],
       SS_COLORS[residues[n - 1].SecondaryStructureCode],
     ),
   );
@@ -128,60 +127,4 @@ export function buildProteinChainGeometry(
   const merged = mergeGeometries(geometryPieces);
   merged.computeVertexNormals();
   return merged;
-}
-
-// ── SS-homogeneous extrusion ──────────────────────────────────────────────────
-
-/**
- * Split a spline range [startPt, endPt] into contiguous sub-ranges where
- * every spline point maps to the same SS code. Extrude each sub-range with
- * the correct flat colour.
- *
- * This guarantees that every call to extrudeRibbon gets a single colour —
- * eliminating the mixed-colour segments that were causing grey coil sections
- * to appear salmon and vice versa.
- */
-function extrudeSSHomogeneous(
-  points: THREE.Vector3[],
-  frames: import("./types").LocalFrame[],
-  profiles: import("./types").Profile[],
-  residues: ResidueSummary[],
-  startPt: number,
-  endPt: number,
-  totalSegments: number,
-  n: number,
-): THREE.BufferGeometry[] {
-  const result: THREE.BufferGeometry[] = [];
-
-  // Map each spline point in [startPt, endPt] to its residue's SS code
-  function ssAt(splinePt: number): SecondaryStructureCode {
-    const t = splinePt / totalSegments;
-    const ri = Math.min(Math.floor(t * n), n - 1);
-    return residues[ri]?.SecondaryStructureCode ?? "C";
-  }
-
-  let segStart = startPt;
-  let currentSS = ssAt(startPt);
-
-  for (let sp = startPt + 1; sp <= endPt; sp++) {
-    const ss = ssAt(sp);
-    if (ss !== currentSS || sp === endPt) {
-      // End of a homogeneous run — extrude it
-      const runEnd = sp === endPt ? sp : sp; // always include sp as overlap ring
-      if (runEnd > segStart) {
-        result.push(
-          extrudeRibbon(
-            points.slice(segStart, runEnd + 1),
-            frames.slice(segStart, runEnd + 1),
-            profiles.slice(segStart, runEnd + 1),
-            SS_COLORS[currentSS],
-          ),
-        );
-      }
-      segStart = sp; // next segment starts at the boundary ring (shared vertex)
-      currentSS = ss;
-    }
-  }
-
-  return result;
 }
