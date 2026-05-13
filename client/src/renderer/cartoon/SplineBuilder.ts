@@ -18,7 +18,7 @@ import {
   STANDARD_SPLINE_TENSION,
 } from "./types";
 
-// ── Control points ────────────────────────────────────────────────────────────
+// -- Control points ---------------------------------------------------------------------
 
 function buildProteinControlPoints(
   residues: ResidueSummary[],
@@ -38,42 +38,67 @@ function buildProteinControlPoints(
   });
 }
 
-// ── Per-spline-point side vectors (Cα→O interpolated) ────────────────────────
+// -- Per-spline-point side vectors (Cα→O interpolated, helix-smoothed) ---------------------
 //
-// This replicates the monolithic CartoonRenderer approach that produced clean
-// helix curls. Cα→O naturally encodes helix ribbon orientation — in a helix
-// O atoms consistently point tangentially (perpendicular to the helix axis),
-// so no helix-center computation is needed. Linear lerp between adjacent
-// residues' O vectors at each spline point, then project onto tangent plane.
-// No Rodrigues transport, no Gaussian smoothing.
+// Cα→O encodes ribbon orientation correctly, but in a helix the O atom rotates
+// ~100° per residue around the helix axis. Raw lerp between adjacent O vectors
+// produces a per-residue step visible as kinks in the extruded ribbon.
+//
+// Fix: Gaussian-smooth the per-residue O vectors for helix residues only (σ=2).
+// This averages over ~4 residues, washing out the per-residue alternation while
+// preserving the overall helical orientation. Coil/sheet O vectors are kept raw
+// since they carry genuine directional information at residue boundaries.
+
+function gaussianSmoothHelixSideVectors(
+  residues: ResidueSummary[],
+  rawSideVectors: THREE.Vector3[],
+  sigma: number = 2.0,
+): THREE.Vector3[] {
+  const n = residues.length;
+  const radius = Math.ceil(sigma * 3);
+  return rawSideVectors.map((raw, i) => {
+    if (residues[i].SecondaryStructureCode !== "H") return raw;
+    const acc = new THREE.Vector3();
+    let weightSum = 0;
+    for (let k = -radius; k <= radius; k++) {
+      const j = i + k;
+      if (j < 0 || j >= n) continue;
+      const w = Math.exp(-(k * k) / (2 * sigma * sigma));
+      acc.addScaledVector(rawSideVectors[j], w);
+      weightSum += w;
+    }
+    return acc.divideScalar(weightSum).normalize();
+  });
+}
 
 function buildSplinePointSideVectors(
   residues: ResidueSummary[],
   totalSegments: number,
 ): THREE.Vector3[] {
   const n = residues.length;
+
+  // Build raw per-residue Cα→O vectors
+  const rawPerResidue: THREE.Vector3[] = residues.map((r) =>
+    r.oPos
+      ? new THREE.Vector3().subVectors(r.oPos, r.caPos).normalize()
+      : new THREE.Vector3(0, 1, 0),
+  );
+
+  // Smooth helix residues to remove per-residue ~100° O alternation
+  const smoothedPerResidue = gaussianSmoothHelixSideVectors(residues, rawPerResidue);
+
+  // Interpolate smoothed per-residue vectors to per-spline-point resolution
   return Array.from({ length: totalSegments + 1 }, (_, si) => {
     const t = si / totalSegments;
     const floatIndex = t * (n - 1);
     const indexA = Math.min(Math.floor(floatIndex), n - 2);
     const indexB = indexA + 1;
     const frac = floatIndex - indexA;
-
-    const resA = residues[indexA];
-    const resB = residues[indexB];
-
-    const sideA = resA.oPos
-      ? new THREE.Vector3().subVectors(resA.oPos, resA.caPos).normalize()
-      : new THREE.Vector3(0, 1, 0);
-    const sideB = resB.oPos
-      ? new THREE.Vector3().subVectors(resB.oPos, resB.caPos).normalize()
-      : new THREE.Vector3(0, 1, 0);
-
-    return sideA.lerp(sideB, frac).normalize();
+    return smoothedPerResidue[indexA].clone().lerp(smoothedPerResidue[indexB], frac).normalize();
   });
 }
 
-// ── Frame builder — direct projection, sign-coherence only ───────────────────
+// -- Frame builder — direct projection, sign-coherence only ───────────────────
 //
 // Matches the monolithic renderer exactly: project the interpolated Cα→O side
 // vector onto the plane perpendicular to the tangent, normalize, cross for
@@ -115,7 +140,7 @@ function buildLocalFrames(
   return frames;
 }
 
-// ── Public entry points ────────────────────────────────────────────────────────
+// -- Public entry points ---------------------------------------------------------------
 
 export interface SplineData {
   points: THREE.Vector3[];
