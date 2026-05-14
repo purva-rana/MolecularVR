@@ -64,39 +64,92 @@ def get_secondary_structure(universe):
 
     try:
         protein = universe.select_atoms("protein")
-        if len(protein) == 0:
-            return None, []
         
-        ca_atoms   = protein.select_atoms("name CA")
-        ca_indices = ca_atoms.indices.tolist()
+        # debug logs
+        print(f"[DEBUG] protein atoms: {len(protein)}", file=sys.stderr)
+        print(
+            "[DEBUG] residue names:",
+            sorted(set(protein.resnames)),
+            file=sys.stderr
+        )
 
-        universe.trajectory[0]
+        if len(protein) > 0:
 
-        try: 
-            # Pass protein AtomGroup, NOT universe - avoids N/CA/C/O count mismatch
-            # in mixed protein+DNA systems (DNA has no backbone N/CA/C/O)
-            dssp = DSSP(protein).run(start=0, stop=1)
-            raw_ss = list(dssp.results.dssp[0])
+            # ------------------------------------------------------------------
+            # GRO/GROMACS compatibility fix:
+            #
+            # Many GRO files use:
+            #   OC1 / OC2
+            #
+            # instead of canonical:
+            #   O / OXT
+            #
+            # DSSP explicitly searches for backbone atom name "O".
+            # Without normalization, terminal residues appear incomplete.
+            # ------------------------------------------------------------------
 
-            normalized = []
-            for s in raw_ss:
-                if s in ('H', 'G', 'I'):
-                    normalized.append('H')
-                elif s in ('E', 'B'):
-                    normalized.append('E')
-                else:
-                    normalized.append('C')
+            renamed_atoms = []
+
+            for atom in protein.atoms:
+
+                # Preserve original name for restoration later
+                renamed_atoms.append((atom, atom.name))
+
+                if atom.name == "OC1":
+                    atom.name = "O"
+
+                elif atom.name == "OC2":
+                    atom.name = "OXT"
+
+            # Debug backbone counts after normalization
+            n_count = len(protein.select_atoms("name N"))
+            ca_count = len(protein.select_atoms("name CA"))
+            c_count = len(protein.select_atoms("name C"))
+            o_count = len(protein.select_atoms("name O"))
 
             print(
-                f"[parse_trajectory] DSSP done: {len(normalized)} residues", file=sys.stderr)
-            return normalized, ca_indices
+                f"[DEBUG] normalized backbone counts "
+                f"N={n_count} CA={ca_count} C={c_count} O={o_count}",
+                file=sys.stderr
+            )
         
-        except Exception as dssp_err:
-            # Incomplete backbone — fall back to all-coil so rendering still works
-            print(f"[parse_trajectory] DSSP failed: {dssp_err}", file=sys.stderr)
-            print("[parse_trajectory] Falling back to all-coil", file=sys.stderr)
-            return ["C"] * len(ca_indices), ca_indices
+            ca_atoms   = protein.select_atoms("name CA")
+            ca_indices = ca_atoms.indices.tolist()
 
+            # universe.trajectory[0]
+
+            try: 
+                # Pass protein AtomGroup, NOT universe - avoids N/CA/C/O count mismatch
+                # in mixed protein+DNA systems (DNA has no backbone N/CA/C/O)
+                dssp = DSSP(protein).run(start=0, stop=1)
+                raw_ss = list(dssp.results.dssp[0])
+
+                normalized = []
+                for s in raw_ss:
+                    if s in ('H', 'G', 'I'):
+                        normalized.append('H')
+                    elif s in ('E', 'B'):
+                        normalized.append('E')
+                    else:
+                        normalized.append('C')
+
+                print(
+                    f"[parse_trajectory] DSSP done: {len(normalized)} residues", file=sys.stderr)
+                return normalized, ca_indices
+        
+            except Exception as dssp_err:
+                # Incomplete backbone — fall back to all-coil so rendering still works
+                print(f"[parse_trajectory] DSSP failed: {dssp_err}", file=sys.stderr)
+                print("[parse_trajectory] Falling back to all-coil", file=sys.stderr)
+                return ["C"] * len(ca_indices), ca_indices
+            
+            finally:
+                # Restore original atom names so Universe is unchanged
+                for atom, original_name in renamed_atoms:
+                    atom.name = original_name
+
+        elif len(protein) == 0:
+            return None, []
 
     except Exception as e:
         print(f"[parse_trajectory] protein selection failed: {e}", file=sys.stderr)

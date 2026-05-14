@@ -63,4 +63,4 @@ export const COIL_SIDES  = 8;
 export const UNIFIED_RING_SIZE = Math.max(HELIX_SIDES, COIL_SIDES, 4); // 12
 
 /** Fraction of a residue span over which to blend SS profiles at boundaries. */
-export const SS_BLEND_FRACTION = 0.4;
+export const SS_BLEND_FRACTION = 0;

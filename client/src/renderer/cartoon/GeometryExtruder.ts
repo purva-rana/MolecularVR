@@ -18,7 +18,7 @@
 
 import * as THREE from "three";
 import type { LocalFrame, Profile, ArrowRange, ResidueSummary } from "./types";
-import { ARROW_TAPER_RESIDUES, SEGMENTS_PER_RESIDUE } from "./types";
+import { ARROW_TAPER_RESIDUES } from "./types";
 import { ARROW_BASE_PROFILE } from "./ProfileBuilder";
 
 // -- Ring extrusion ---------------------------------------------------------------------------

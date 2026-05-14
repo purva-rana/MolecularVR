@@ -40,13 +40,14 @@ export function buildNucleicChainGeometry(
   if (residues.length < 2) return null;
 
   const color = chainType === "dna" ? DNA_COLOR : RNA_COLOR;
+  const colors = Array(residues.length * SEGMENTS_PER_RESIDUE).fill(color);
   const totalSegments = residues.length * SEGMENTS_PER_RESIDUE;
   const { points, frames } = buildNucleicSpline(residues);
   const profiles = buildNucleicProfiles(totalSegments);
 
   // Main tube
     const pieces: THREE.BufferGeometry[] = [
-    extrudeRibbon(points, frames, profiles, color),
+    extrudeRibbon(points, frames, profiles, colors),
     buildEndCap(points[0], frames[0], profiles[0], color), //start cap
     buildEndCap(points[points.length - 1], frames[frames.length - 1], profiles[profiles.length - 1], color), //end cap
   ];
