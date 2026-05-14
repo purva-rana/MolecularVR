@@ -92,9 +92,7 @@ function buildSegmentGeometry(
   // Opening cap (flipped normal — faces back toward previous segment)
   // Skip for the very first segment since N-terminus cap handles it.
   if (!isFirst) {
-    pieces.push(buildEndCap(segPoints[0], segFrames[0], profile, color,
-    // true
-  ));
+    pieces.push(buildEndCap(segPoints[0], segFrames[0], profile, color));
   }
 
   pieces.push(extrudeRibbon(segPoints, segFrames, segProfiles, segColors));
@@ -103,11 +101,7 @@ function buildSegmentGeometry(
   const last = segPoints.length - 1;
   // Skip for the very last segment since C-terminus cap handles it.
   if (!isLast) {
-    pieces.push(
-      buildEndCap(segPoints[last], segFrames[last], profile, color, 
-        // false
-      ),
-    );
+    pieces.push(buildEndCap(segPoints[last], segFrames[last], profile, color));
   }
 
   const merged = mergeGeometries(pieces);
@@ -136,7 +130,6 @@ export function buildProteinChainGeometry(
       frames[0],
       profileForSS(residues[0].SecondaryStructureCode),
       SS_COLORS[residues[0].SecondaryStructureCode],
-      // false,
     ),
   );
 
@@ -173,7 +166,6 @@ export function buildProteinChainGeometry(
             frames[run.startPoint],
             profile,
             SS_COLORS.E,
-            // true,
           );
           cap.computeVertexNormals();
           allPieces.push(cap);
@@ -233,7 +225,6 @@ export function buildProteinChainGeometry(
       frames[lastPoint],
       profileForSS(residues[n - 1].SecondaryStructureCode),
       SS_COLORS[residues[n - 1].SecondaryStructureCode],
-      // false,
     ),
   );
 
