@@ -193,7 +193,10 @@ export class World {
       ambient: this.ambient,
       hemi: this.hemi,
       keyLight: this.keyLight,
-    });
+    },
+      undefined, // trajectoryPlayer wired in later via loadTrajectoryFromServer
+      () => this.resetView(),
+    );
     this.ui.init();
     console.log("[World] DOM UI system initialized");
 
@@ -269,6 +272,7 @@ export class World {
     //orbit controls target to center
     this.controls.target.set(0, 0, 0);
     this.controls.update();
+    this.controls.saveState();
 
     this.addDevCredit(container);
 
@@ -340,6 +344,15 @@ export class World {
     } catch (err) {
       console.error("[World] Trajectory load failed:", err);
     }
+  }
+
+  resetView(): void {
+    console.log("[World] Resetting view to default orientation");
+    this.moleculeController.resetTransform();
+    // this.camera.position.set(0, 0, 55);
+    // this.controls.target.set(0, 0, 0);
+    // this.controls.update();
+    this.controls.reset();
   }
 
   // -- VR molecule controls ---------------------------------------------------------------

@@ -9,7 +9,10 @@ import { TrajectoryPlayer } from "./TrajectoryPlayer";
 import type { TrajectoryFrame } from "./TrajectoryPlayer";
 import { atomsToFloat32 } from "../molstar/molstarUtils";
 import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
-import type { SecondaryStructureCode } from "../shared/types.js";
+import type {
+  SecondaryStructureCode,
+  TrajectoryDataResponse,
+} from "../shared/types.js";
 
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 
@@ -54,7 +57,7 @@ export class MoleculeController {
     this.bonds = result.bonds;
 
     const positions = atomsToFloat32(this.atoms);
-    const elements = this.atoms.map(a => a.element);
+    const elements = this.atoms.map((a) => a.element);
 
     this.atomRenderer = new AtomRenderer(positions, elements);
     this.bondRenderer = new BondRenderer(this.atoms, this.bonds);
@@ -77,7 +80,7 @@ export class MoleculeController {
     this.ssPerResidue = ssPerResidue;
     this.buildCartoonRenderer();
     console.log(
-      `[MoleculeController] Secondary structure loaded (${ssPerResidue.length} residues)`
+      `[MoleculeController] Secondary structure loaded (${ssPerResidue.length} residues)`,
     );
   }
 
@@ -90,7 +93,10 @@ export class MoleculeController {
       this.cartoonRenderer.dispose();
     }
 
-    this.cartoonRenderer = new CartoonRenderer(this.centeredAtoms, this.ssPerResidue);
+    this.cartoonRenderer = new CartoonRenderer(
+      this.centeredAtoms,
+      this.ssPerResidue,
+    );
     this.group.add(this.cartoonRenderer.mesh);
 
     // Respect current representation visibility immediately
@@ -103,12 +109,19 @@ export class MoleculeController {
 
   async loadTrajectoryFromJSON(url: string): Promise<void> {
     const res = await fetch(url);
-    const data = await res.json();
+    const data = (await res.json()) as TrajectoryDataResponse;
 
-    const frames = data.frames.map((f: any) => ({
-      frameIndex: f.frameIndex,
-      coordinates: new Float32Array(f.coordinates),
-    }));
+    const frames: TrajectoryFrame[] = data.frames.map((base64Frame, index) => {
+      const binaryString = atob(base64Frame);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      return {
+        frameIndex: index,
+        coordinates: new Float32Array(bytes.buffer),
+      };
+    });
 
     this.trajectoryPlayer = new TrajectoryPlayer(
       this.atomRenderer,
@@ -131,7 +144,7 @@ export class MoleculeController {
     );
     this.trajectoryPlayer.loadFrames(frames);
     console.log(
-      `[MoleculeController] Loaded ${frames.length} frames from server`
+      `[MoleculeController] Loaded ${frames.length} frames from server`,
     );
   }
 
@@ -140,16 +153,23 @@ export class MoleculeController {
     this.centroid.copy(center);
     this.atomRenderer.mesh.position.sub(center);
     this.bondRenderer.mesh.position.sub(center);
- 
-    // Build a centered copy of atoms for cartoon geometry. 
+
+    // Build a centered copy of atoms for cartoon geometry.
     // CartoonRenderer builds world-space geometry directly from coordinates,
     // so it needs pre-centered positions to match where atoms/bonds render.
-    this.centeredAtoms = this.atoms.map(a => ({
+    this.centeredAtoms = this.atoms.map((a) => ({
       ...a,
       x: a.x - center.x,
       y: a.y - center.y,
       z: a.z - center.z,
-    }));  
+    }));
+  }
+
+  resetTransform(): void {
+    // console.log("[MoleculeController] Resetting molecule transform");
+    this.group.position.set(0, 0, 0);
+    this.group.rotation.set(0, 0, 0);
+    this.group.scale.set(1, 1, 1);
   }
 
   getAtoms() {
@@ -186,14 +206,14 @@ export class MoleculeController {
       );
       return;
     }
-    
+
     this.currentRepresentation = mode;
     this.applyRepresentationVisibility(mode);
   }
 
   private applyRepresentationVisibility(mode: RepresentationMode): void {
-    const showAtoms   = mode !== "cartoon";
-    const showBonds   = mode === "ball-stick";
+    const showAtoms = mode !== "cartoon";
+    const showBonds = mode === "ball-stick";
     const showCartoon = mode === "cartoon";
 
     this.atomRenderer.mesh.visible = showAtoms;
@@ -202,7 +222,7 @@ export class MoleculeController {
       this.cartoonRenderer.mesh.visible = showCartoon;
     }
 
-    if (mode === "spacefill")  this.atomRenderer.setScale(1.0);
+    if (mode === "spacefill") this.atomRenderer.setScale(1.0);
     if (mode === "ball-stick") this.atomRenderer.setScale(0.4);
   }
 
@@ -224,7 +244,7 @@ export class MoleculeController {
     }
 
     this.atomRenderer.setColorScheme(
-      this.atoms.map(a => a.element),
+      this.atoms.map((a) => a.element),
       this.scheme,
     );
 

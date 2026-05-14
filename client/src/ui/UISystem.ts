@@ -17,7 +17,9 @@ export class UISystem {
   // Tracks the Style binding so we can replace it when cartoon unlocks
   private styleBinding: ReturnType<FolderApi["addBinding"]> | null = null;
   private reprFolder!: FolderApi;
-  private reprState = { mode: "spacefill" as "spacefill" | "ball-stick" | "cartoon" };
+  private reprState = {
+    mode: "spacefill" as "spacefill" | "ball-stick" | "cartoon",
+  };
   private cartoonUnlocked = false;
 
   private container: HTMLElement;
@@ -29,6 +31,7 @@ export class UISystem {
     keyLight: THREE.DirectionalLight;
   };
   private trajectoryPlayer: TrajectoryPlayer | null;
+  private onResetView: () => void;
 
   constructor(
     container: HTMLElement,
@@ -39,13 +42,15 @@ export class UISystem {
       hemi: THREE.HemisphereLight;
       keyLight: THREE.DirectionalLight;
     },
-    trajectoryPlayer?: TrajectoryPlayer
+    trajectoryPlayer?: TrajectoryPlayer,
+    onResetView?: () => void,
   ) {
     this.container = container;
     this.moleculeController = moleculeController;
     this.scene = scene;
     this.lights = lights;
     this.trajectoryPlayer = trajectoryPlayer ?? null;
+    this.onResetView = onResetView ?? (() => {});
   }
 
   init(): void {
@@ -90,14 +95,16 @@ export class UISystem {
     const representation = this.pane.addFolder({ title: "Representation" });
     this.reprFolder = representation;
 
-    const reprState = this.reprState;
-    this.styleBinding = representation
-      .addBinding(reprState, "mode", {
-        label: "Style",
-        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick" },
-      })
-      .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon" }) => {
-        this.moleculeController.setRepresentation(ev.value);
+    const visibility = { atoms: true, bonds: true };
+    representation
+      .addBinding(visibility, "atoms", { label: "Show Atoms" })
+      .on("change", (ev: { value: boolean }) => {
+        this.moleculeController.setVisibility("atoms", ev.value);
+      });
+    representation
+      .addBinding(visibility, "bonds", { label: "Show Bonds" })
+      .on("change", (ev: { value: boolean }) => {
+        this.moleculeController.setVisibility("bonds", ev.value);
       });
 
     const colorState = { scheme: "cpk" as "cpk" | "elemental" | "custom" };
@@ -110,17 +117,17 @@ export class UISystem {
         this.moleculeController.setColorScheme(ev.value);
       });
 
-    const visibility = { atoms: true, bonds: true };
-    representation
-      .addBinding(visibility, "atoms", { label: "Show Atoms" })
-      .on("change", (ev: { value: boolean }) => {
-        this.moleculeController.setVisibility("atoms", ev.value);
+    const reprState = this.reprState;
+    this.styleBinding = representation
+      .addBinding(reprState, "mode", {
+        label: "Style",
+        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick" },
+      })
+      .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon" }) => {
+        this.moleculeController.setRepresentation(ev.value);
       });
-    representation
-      .addBinding(visibility, "bonds", { label: "Show Bonds" })
-      .on("change", (ev: { value: boolean }) => {
-        this.moleculeController.setVisibility("bonds", ev.value);
-      });
+
+    representation.addButton({ title: "Recenter Molecule" }).on("click", () => this.onResetView());
 
     // // -- Trajectory placeholder --------------------------------------------------
 
@@ -169,7 +176,11 @@ export class UISystem {
     this.styleBinding = this.reprFolder
       .addBinding(this.reprState, "mode", {
         label: "Style",
-        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick", Cartoon: "cartoon" },
+        options: {
+          Spacefill: "spacefill",
+          "Ball & Stick": "ball-stick",
+          Cartoon: "cartoon",
+        },
       })
       .on("change", (ev: { value: "spacefill" | "ball-stick" | "cartoon" }) => {
         this.moleculeController.setRepresentation(ev.value);
