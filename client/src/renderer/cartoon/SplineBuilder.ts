@@ -57,7 +57,7 @@ function gaussianSmoothHelixSideVectors(
   const n = residues.length;
   const radius = Math.ceil(sigma * 3);
   return rawSideVectors.map((raw, i) => {
-    if (residues[i].SecondaryStructureCode !== "H") return raw;
+    if (residues[i].SecondaryStructureCode == "C") return raw;
     const acc = new THREE.Vector3();
     let weightSum = 0;
     for (let k = -radius; k <= radius; k++) {

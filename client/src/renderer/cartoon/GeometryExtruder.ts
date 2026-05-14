@@ -172,6 +172,7 @@ export function buildArrowheadGeometry(
   const taperColors = taperPoints.map(() => flatColor);
 
   return mergeGeometries([
+    buildEndCap(taperPoints[0], taperFrames[0], taperProfiles[0], color),
     extrudeRibbon(taperPoints, taperFrames, taperProfiles, taperColors),
     buildEndCap(
       taperPoints[taperCount - 1],
@@ -218,10 +219,15 @@ export function findArrowheadRanges(
         strandEnd - ARROW_TAPER_RESIDUES + 1,
       );
 
-      // Convert residue indices to spline-point indices
+      // Convert residue indices to spline-point indices.
+      // strandEnd is the last E residue (0-based). Its final spline point is
+      // at (strandEnd + 1) / n * totalSegments — i.e. the boundary between
+      // strandEnd and strandEnd+1. Using exactly that value (not +1 overshoot)
+      // keeps the arrowhead tip flush with the strand boundary so the post-arrow
+      // ribbon can pick up at endPoint+1 with no gap.
       const splineEnd = Math.min(
-        Math.round(((strandEnd + 1) / n) * totalSegments),
-        totalSegments,
+        Math.round(((strandEnd + 1) / n) * totalSegments) - 1,
+        totalSegments - 1,
       );
       const splineStart = Math.max(
         0,
