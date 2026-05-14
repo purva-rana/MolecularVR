@@ -14,7 +14,7 @@
  */
 
 import * as THREE from "three";
-import type { ResidueSummary, SecondaryStructureCode } from "./types";
+import type { ResidueSummary, SecondaryStructureCode, LocalFrame } from "./types";
 import { SEGMENTS_PER_RESIDUE } from "./types";
 import { buildProteinSpline } from "./SplineBuilder";
 import { profileForSS } from "./ProfileBuilder";
@@ -73,7 +73,7 @@ function buildSSRuns(
  */
 function buildSegmentGeometry(
   points: THREE.Vector3[],
-  frames: import("./types").LocalFrame[],
+  frames: LocalFrame[],
   startPoint: number,
   endPoint: number,
   ss: SecondaryStructureCode,

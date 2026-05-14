@@ -137,6 +137,7 @@ export class MoleculeController {
 
   private centerMolecule(positions: Float32Array): void {
     const center = computeCentroid(positions);
+    this.centroid.copy(center);
     this.atomRenderer.mesh.position.sub(center);
     this.bondRenderer.mesh.position.sub(center);
  

@@ -14,14 +14,11 @@
  */
 
 import * as THREE from "three";
-import type { Profile, SecondaryStructureCode, ResidueSummary } from "./types"; ;
+import type { Profile, SecondaryStructureCode } from "./types"; ;
 import {
   HELIX_HALF_WIDTH, HELIX_HALF_HEIGHT, HELIX_SIDES,
   SHEET_HALF_WIDTH, SHEET_HALF_HEIGHT, ARROW_SCALE,
-  COIL_RADIUS, COIL_SIDES,
-  UNIFIED_RING_SIZE, SS_BLEND_FRACTION,
-} from "./types"; ;
-
+  COIL_RADIUS, COIL_SIDES, UNIFIED_RING_SIZE} from "./types";
 // ── Base profile shapes ───────────────────────────────────────────────────────
 
 function buildEllipseProfile(halfWidth: number, halfHeight: number, sides: number): Profile {
@@ -106,54 +103,6 @@ export function profileForSS(ss: SecondaryStructureCode): Profile {
   }
 }
 
-// ── Per-spline-point profile builder ─────────────────────────────────────────
-
-/**
- * Build one profile per spline point for a protein chain.
- *
- * Within SS_BLEND_FRACTION of a residue boundary the profile lerps from
- * the departing SS shape to the arriving SS shape.
- *
- * @param residues     Chain residues in order.
- * @param totalSegments  residues.length * SEGMENTS_PER_RESIDUE
- */
-export function buildBlendedProfiles(
-  residues: ResidueSummary[],
-  totalSegments: number,
-): Profile[] {
-  const n = residues.length;
-  const profiles: Profile[] = [];
-
-  for (let segmentIndex = 0; segmentIndex <= totalSegments; segmentIndex++) {
-    const t = segmentIndex / totalSegments;
-
-    // Map this spline point to a residue index + fractional position within it
-    const floatResidueIndex = t * n;
-    const residueIndex = Math.min(Math.floor(floatResidueIndex), n - 1);
-    const localT = floatResidueIndex - Math.floor(floatResidueIndex); // 0..1 within residue
-
-    const currentSS = residues[residueIndex].SecondaryStructureCode;
-    const prevSS = residueIndex > 0 ? residues[residueIndex - 1].SecondaryStructureCode : currentSS;
-    const nextSS = residueIndex < n - 1 ? residues[residueIndex + 1].SecondaryStructureCode : currentSS;
-
-    let profile = profileForSS(currentSS);
-
-    // Blend in the first SS_BLEND_FRACTION of the residue's span (entering from prev)
-    if (prevSS !== currentSS && localT < SS_BLEND_FRACTION) {
-      const blendT = localT / SS_BLEND_FRACTION;
-      profile = lerpProfile(profileForSS(prevSS), profile, blendT);
-    }
-    // Blend in the last SS_BLEND_FRACTION of the residue's span (exiting to next)
-    else if (nextSS !== currentSS && localT > 1 - SS_BLEND_FRACTION) {
-      const blendT = (localT - (1 - SS_BLEND_FRACTION)) / SS_BLEND_FRACTION;
-      profile = lerpProfile(profile, profileForSS(nextSS), blendT);
-    }
-
-    profiles.push(profile);
-  }
-
-  return profiles;
-}
 
 /** Uniform circular tube profile for nucleic acids. */
 export function buildNucleicProfiles(totalSegments: number): Profile[] {
