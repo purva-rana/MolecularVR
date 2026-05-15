@@ -1,6 +1,10 @@
+import './ui/tokens.css';
+import './ui/Toolbar.css';
+import './ui/panels.css';
 import { World } from "./World/World";
 import { FileUploadOverlay } from "./ui/FileUploadOverlay";
-import { SessionManager } from "./session/SessionManager";
+// import { UISystem } from './ui/UISystem';
+import { SessionManager } from "./session/sessionManager";
 import { injectSpeedInsights } from "@vercel/speed-insights";
 
 injectSpeedInsights();
@@ -31,6 +35,7 @@ async function main() {
   overlay.mount(container);
   const { topologyFile, trajectoryFile } = await overlay.waitForFiles();
   overlay.unmount();
+  // await UISystem.waitForFiles();
 
   // Fingerprint files → session ID (same files on any device = same ID)
   const sessionId = await sessionManager.computeSessionId(topologyFile, trajectoryFile);

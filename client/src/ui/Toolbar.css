@@ -1,0 +1,135 @@
+/* ============================================================
+   Toolbar.css
+   Top bar: logo / divider / (desktop) search / icon controls.
+   In VR mode the toolbar is hidden entirely — the in-world
+   three-mesh-ui panel takes over.
+   ============================================================ */
+
+#mvr-toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--toolbar-height);
+  z-index: 200;
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 0 var(--space-lg);
+
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-border);
+}
+
+/* Logo */
+.mvr-logo {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--primary-container);
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.mvr-toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--outline-variant);
+  flex-shrink: 0;
+}
+
+/* Stats HUD — monospace chip, desktop only */
+.mvr-stats-hud {
+  display: flex;
+  gap: var(--space-md);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+.mvr-stat-item strong {
+  color: var(--primary-container);
+  font-weight: 500;
+}
+
+/* Spacer pushes right-side controls to the end */
+.mvr-toolbar-spacer { flex: 1; }
+
+/* Search */
+.mvr-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mvr-search-input {
+  width: 220px;
+  height: 32px;
+  padding: 0 var(--space-sm) 0 32px;
+  background: var(--surface-container);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-full);
+  color: var(--on-surface);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  outline: none;
+  transition: border-color var(--transition-fast), width var(--transition-med);
+}
+.mvr-search-input::placeholder { color: var(--outline); }
+.mvr-search-input:focus {
+  border-color: var(--primary-container);
+  width: 280px;
+}
+.mvr-search-icon {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+  color: var(--outline);
+  display: flex;
+  align-items: center;
+}
+
+/* Icon buttons */
+.mvr-icon-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+  flex-shrink: 0;
+}
+.mvr-icon-btn:hover {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+}
+.mvr-icon-btn.active {
+  color: var(--primary-container);
+}
+.mvr-icon-btn svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* VR mode: toolbar hidden */
+body.vr-active #mvr-toolbar { display: none; }
+
+/* Mobile: hide search and stats */
+@media (max-width: 768px) {
+  .mvr-search-wrap { display: none; }
+  .mvr-stats-hud   { display: none; }
+}

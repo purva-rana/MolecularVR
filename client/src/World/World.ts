@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { VRButton } from "three/addons/webxr/VRButton.js";
+// import { VRButton } from "three/addons/webxr/VRButton.js";
 import ThreeMeshUI from "three-mesh-ui";
 
 import { createCamera } from "./baseComponents/camera";
@@ -89,8 +89,8 @@ export class World {
     container.append(this.renderer.domElement);
 
     //vr button
-    this.VRButton = VRButton.createButton(this.renderer);
-    document.body.appendChild(this.VRButton);
+    // this.VRButton = VRButton.createButton(this.renderer);
+    // document.body.appendChild(this.VRButton);
 
     this.loop = new Loop(this.camera, this.scene, this.renderer);
 
@@ -160,7 +160,7 @@ export class World {
       (index) => {
         this.moleculeController.handleAtomSelection(index);
         // Update both DOM panel (desktop) and VR mesh panel
-        this.ui?.updateInfoPanel(index, this.moleculeController.getAtoms());
+        this.ui?.updateAtomInspector(index, this.moleculeController.getAtoms());
         this.vrPanel?.updateAtomInfo(index, this.moleculeController.getAtoms());
       },
     );
@@ -189,16 +189,16 @@ export class World {
     });
 
     // -- ui manager (DOM) ------------------------------------------------------
-    this.ui = new UISystem(container, this.moleculeController, this.scene, {
+    this.ui = new UISystem(container, this.moleculeController, this.renderer, this.scene, {
       ambient: this.ambient,
       hemi: this.hemi,
       keyLight: this.keyLight,
-    },
-      undefined, // trajectoryPlayer wired in later via loadTrajectoryFromServer
-      () => this.resetView(),
-    );
+    }, () => this.resetView()
+  );
     this.ui.init();
     console.log("[World] DOM UI system initialized");
+
+    this.loop.updatables.push(this.ui.getTicker()); // for animation and interaction updates
 
     // -- Trajectory: fetch from server async (if trajectory was uploaded) ---------
     if (trajectoryFile) {
@@ -221,7 +221,7 @@ export class World {
       console.log("[World] XR session started");
 
       // Hide DOM controls - invisible inside a headset.
-      this.ui.setDOMPanelVisible(true);
+      // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = false;
       this.vrPanel.show();
 
@@ -231,7 +231,7 @@ export class World {
 
     this.renderer.xr.addEventListener("sessionend", () => {
       console.log("[World] XR session ended");
-      this.ui.setDOMPanelVisible(true);
+      // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
 
       // Detach panel from camera and hide
@@ -248,7 +248,7 @@ export class World {
     });
 
     // -- Keyboard shortcuts ------------------------------------------------------
-    this.keyboard.register("f", () => this.ui.toggleFullscreen());
+    // this.keyboard.register("f", () => this.ui.toggleFullscreen());
 
     const ROT_SPEED = 0.05;
 
@@ -801,7 +801,7 @@ export class World {
 
   private addDevCredit(container: HTMLElement): void {
     const ele = document.createElement("div");
-    ele.textContent = "MolecularVR - Purva Rana, 2026";
+    ele.textContent = "MolecularVR by Purva Rana, 2026";
     Object.assign(ele.style, {
       position: "absolute",
       bottom: "18px",
