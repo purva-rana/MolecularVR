@@ -116,12 +116,12 @@ export class CartoonRenderer {
    * @param frameCoords  Flat [x0,y0,z0, x1,y1,z1, …] for ALL atoms.
    * @param centroid     Scene centroid subtracted during initial load.
    */
-  updatePositions(frameCoords: Float32Array, centroid: THREE.Vector3): void {
+  updatePositions(frameCoords: Float32Array, centroid?: THREE.Vector3): void {
     const updatedAtoms: Atom[] = this.atoms.map((atom, i) => ({
       ...atom,
-      x: frameCoords[i * 3]     - centroid.x,
-      y: frameCoords[i * 3 + 1] - centroid.y,
-      z: frameCoords[i * 3 + 2] - centroid.z,
+      x: frameCoords[i * 3]     - (centroid?.x || 0),
+      y: frameCoords[i * 3 + 1] - (centroid?.y || 0),
+      z: frameCoords[i * 3 + 2] - (centroid?.z || 0),
     }));
 
     const newGeo = this.buildGeometry(updatedAtoms);

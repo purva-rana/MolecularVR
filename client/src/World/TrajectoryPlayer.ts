@@ -103,9 +103,9 @@ export class TrajectoryPlayer {
 
       // Set new position (centered)
       dummy.position.set(
-        positions[i * 3] - this.centroid.x,
-        positions[i * 3 + 1] - this.centroid.y,
-        positions[i * 3 + 2] - this.centroid.z
+        positions[i * 3],
+        positions[i * 3 + 1],
+        positions[i * 3 + 2]
       );
 
       dummy.updateMatrix();
@@ -116,11 +116,11 @@ export class TrajectoryPlayer {
     this.atomRenderer.mesh.computeBoundingSphere();
 
     // Update bond positions (bonds connect atoms, so their geometry updates with atoms)
-    this.bondRenderer.updatePositions(positions, this.centroid);
+    this.bondRenderer.updatePositions(positions);
 
     // Update cartoon ribbon if active and visible
     if (this.cartoonRenderer?.mesh.visible) {
-      this.cartoonRenderer.updatePositions(positions, this.centroid);
+      this.cartoonRenderer.updatePositions(positions);
     }
   }
 }

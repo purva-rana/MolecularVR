@@ -85,7 +85,7 @@ export class MoleculeController {
   }
 
   private buildCartoonRenderer(): void {
-    if (!this.ssPerResidue || this.centeredAtoms.length === 0) return;
+    if (!this.ssPerResidue || this.atoms.length === 0) return;
 
     // Dispose previous if switching from existing trajectory frame
     if (this.cartoonRenderer) {
@@ -94,7 +94,7 @@ export class MoleculeController {
     }
 
     this.cartoonRenderer = new CartoonRenderer(
-      this.centeredAtoms,
+      this.atoms,
       this.ssPerResidue,
     );
     this.group.add(this.cartoonRenderer.mesh);
@@ -151,12 +151,15 @@ export class MoleculeController {
   private centerMolecule(positions: Float32Array): void {
     const center = computeCentroid(positions);
     this.centroid.copy(center);
-    this.atomRenderer.mesh.position.sub(center);
-    this.bondRenderer.mesh.position.sub(center);
+
+    // Keep mesh.position at zero so trajectory frames (which apply the centroid
+    // offset per-instance) don't double-subtract. Offset the group instead so
+    // the molecule appears at the scene origin.
+    this.atomRenderer.mesh.position.set(0, 0, 0);
+    this.bondRenderer.mesh.position.set(0, 0, 0);
+    this.group.position.set(-center.x, -center.y, -center.z);
 
     // Build a centered copy of atoms for cartoon geometry.
-    // CartoonRenderer builds world-space geometry directly from coordinates,
-    // so it needs pre-centered positions to match where atoms/bonds render.
     this.centeredAtoms = this.atoms.map((a) => ({
       ...a,
       x: a.x - center.x,
@@ -166,8 +169,9 @@ export class MoleculeController {
   }
 
   resetTransform(): void {
-    // console.log("[MoleculeController] Resetting molecule transform");
-    this.group.position.set(0, 0, 0);
+    // Restore group to the centered position (not world origin) so trajectory
+    // frames still render correctly after a recenter.
+    this.group.position.set(-this.centroid.x, -this.centroid.y, -this.centroid.z);
     this.group.rotation.set(0, 0, 0);
     this.group.scale.set(1, 1, 1);
   }

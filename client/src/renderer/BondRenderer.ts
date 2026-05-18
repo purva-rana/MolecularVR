@@ -96,7 +96,7 @@ export class BondRenderer {
     this.mesh.instanceColor!.needsUpdate = true;
   }
 
-   updatePositions(positions: Float32Array, centroid: THREE.Vector3): void {
+   updatePositions(positions: Float32Array, centroid?: THREE.Vector3): void {
     const dummy = new THREE.Object3D();
     const yAxis = new THREE.Vector3(0, 1, 0);
     const dir = new THREE.Vector3();
@@ -112,15 +112,15 @@ export class BondRenderer {
       const bIdx = bond.b;
 
       start.set(
-        positions[aIdx * 3] - centroid.x,
-        positions[aIdx * 3 + 1] - centroid.y,
-        positions[aIdx * 3 + 2] - centroid.z
+        positions[aIdx * 3] - (centroid?.x || 0),
+        positions[aIdx * 3 + 1] - (centroid?.y || 0),
+        positions[aIdx * 3 + 2] - (centroid?.z || 0)
       );
 
       end.set(
-        positions[bIdx * 3] - centroid.x,
-        positions[bIdx * 3 + 1] - centroid.y,
-        positions[bIdx * 3 + 2] - centroid.z
+        positions[bIdx * 3] - (centroid?.x || 0),
+        positions[bIdx * 3 + 1] - (centroid?.y || 0),
+        positions[bIdx * 3 + 2] - (centroid?.z || 0)
       );
 
       dir.subVectors(end, start);
