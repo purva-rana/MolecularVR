@@ -134,6 +134,7 @@ export class World {
       container,
       this.moleculeController,
       this.renderer,
+      this.camera,
       this.scene,
       { ambient: this.ambient, hemi: this.hemi, keyLight: this.keyLight },
       () => this.resetView(),
@@ -158,14 +159,21 @@ export class World {
       this.defaultCube = null;
     }
 
-    // -- Topology: parse in browser immediately, show static structure -------------
-    // moleculeController was pre-created in initUI(); just load the file into it.
-    if (!this.moleculeController) {
+    // -- Dispose previous molecule before loading the new one --------------------
+    if (this.moleculeController) {
+      // group.clear() removes and disposes all child meshes from the scene group
+      this.moleculeController.group.clear();
+      this.moleculeController.dispose();
+      this.moleculeController = new MoleculeController(this.scene);
+    } else {
       this.moleculeController = new MoleculeController(this.scene);
     }
+
     await this.moleculeController.loadFromFile(topologyFile);
     console.log("[World] Topology loaded — static structure visible");
 
+    // Re-point UISystem callbacks to the fresh controller instance
+    this.ui?.setMoleculeController(this.moleculeController);
     // Tell the UI panels the active structure name
     this.ui?.setActiveStructureName(topologyFile.name);
 
@@ -834,15 +842,15 @@ export class World {
     ele.textContent = "MolecularVR by Purva Rana, 2026";
     Object.assign(ele.style, {
       position: "absolute",
-      bottom: "18px",
-      right: "20px",
+      bottom: "12px",
+      right: "28px",
       fontSize: "11px",
       fontFamily: "system-ui, sans-serif",
       color: "rgba(255,255,255,0.18)",
       letterSpacing: "0.06em",
       userSelect: "none",
       pointerEvents: "none",
-      zIndex: "500",
+      zIndex: "1500",
     });
     container.appendChild(ele);
   }

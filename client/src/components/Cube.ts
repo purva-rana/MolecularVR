@@ -4,7 +4,7 @@ export class Cube {
   public mesh: THREE.Mesh;
 
   constructor() {
-    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const geometry = new THREE.BoxGeometry(5, 5, 5);
     const material = new THREE.MeshStandardMaterial({ color: 0x22d3ee });
     this.mesh = new THREE.Mesh(geometry, material);
   }

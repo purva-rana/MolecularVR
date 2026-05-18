@@ -47,6 +47,7 @@ export class UISystem {
     keyLight: THREE.DirectionalLight;
   };
   private renderer: THREE.WebGLRenderer;
+  private camera!: THREE.Camera; // set by World.ts after OrbitControls init
   private onResetView: () => void;
 
   private toolbar!: Toolbar;
@@ -63,6 +64,7 @@ export class UISystem {
     container: HTMLElement,
     moleculeController: MoleculeController,
     renderer: THREE.WebGLRenderer,
+    camera: THREE.Camera,
     scene: THREE.Scene,
     lights: {
       ambient: THREE.AmbientLight;
@@ -74,6 +76,7 @@ export class UISystem {
     this.container = container;
     this.moleculeController = moleculeController;
     this.renderer = renderer;
+    this.camera = camera;
     this.scene = scene;
     this.lights = lights;
     this.onResetView = onResetView;
@@ -140,6 +143,11 @@ export class UISystem {
       atomCount: this.moleculeController.getAtoms().length,
       memoryMB,
     });
+  }
+
+  /** Call after reloading a molecule so UI callbacks target the new controller. */
+  setMoleculeController(controller: MoleculeController): void {
+    this.moleculeController = controller;
   }
 
   setActiveStructureName(name: string): void {
@@ -270,10 +278,10 @@ export class UISystem {
 
   private takeScreenshot(): void {
     // renderer.domElement already has the last rendered frame
-    // this.renderer.render(
-    //   this.scene,
-    //   (this.renderer as any)._camera ?? new THREE.PerspectiveCamera(),
-    // );
+    this.renderer.render(
+      this.scene,
+      this.camera,
+    );
     const link = document.createElement("a");
     link.download = `molecular-vr-${Date.now()}.png`;
     link.href = this.renderer.domElement.toDataURL("image/png");

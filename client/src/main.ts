@@ -16,7 +16,6 @@ let world: World | null = null;
 async function main() {
   const sessionManager = new SessionManager();
 
-  // Check for prior session (for refresh recovery UX hint)
   const storedSessionId = sessionManager.getStoredSessionId();
   if (storedSessionId) {
     const existingSession = await sessionManager.checkExistingSession(storedSessionId);
@@ -27,32 +26,31 @@ async function main() {
     }
   }
 
-  // Start the 3D world immediately — cube renders as the default scene
+  // Start 3D world + UI immediately — cube is default scene content
   world = new World(container);
   world.start();
-
-  // Mount UI panels (toolbar + file upload sidebar + controls panel)
-  // This does NOT wait for a file — the viewport is live right away.
   world.initUI(container);
 
-  // Wait for the user to select files and click "Load Molecule"
-  const { topologyFile, trajectoryFile } = await world.waitForFiles();
+  // Loop: each iteration waits for a file load, then replaces the current molecule
+  while (true) {
+    const { topologyFile, trajectoryFile } = await world.waitForFiles();
 
-  // Fingerprint files → session ID
-  const sessionId = await sessionManager.computeSessionId(topologyFile, trajectoryFile);
-  sessionManager.storeSessionId(sessionId);
+    const sessionId = await sessionManager.computeSessionId(topologyFile, trajectoryFile);
+    sessionManager.storeSessionId(sessionId);
+    await sessionManager.initSession(sessionId, topologyFile, trajectoryFile);
 
-  // Register session with server (no-op if already exists)
-  await sessionManager.initSession(sessionId, topologyFile, trajectoryFile);
+    // Dispose previous molecule (or cube on first load) and load the new one
+    await Promise.all([
+      trajectoryFile
+        ? sessionManager.uploadFiles(sessionId, topologyFile, trajectoryFile)
+        : Promise.resolve(),
+      world.init(container, topologyFile, trajectoryFile, sessionId),
+    ]);
 
-  // Upload to server and parse topology in browser concurrently.
-  // World.init() disposes the cube, loads the molecule, and updates the active name.
-  await Promise.all([
-    trajectoryFile
-      ? sessionManager.uploadFiles(sessionId, topologyFile, trajectoryFile)
-      : Promise.resolve(),
-    world.init(container, topologyFile, trajectoryFile, sessionId),
-  ]);
+    // Re-register for the next load without waiting for session work
+    // (world.init resets moleculeController internals; panel is already collapsed
+    //  but user can expand and load again)
+  }
 }
 
 window.addEventListener("beforeunload", () => {

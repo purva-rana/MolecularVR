@@ -34,11 +34,11 @@ function isTrajectoryFile(file: File): boolean { return TRAJECTORY_EXTS.includes
 
 export class FileUploadPanel {
   private panelElement!: HTMLElement;
-  private resolveUpload!: (files: SelectedFiles) => void;
-  private rejectUpload!:  (err: Error) => void;
+  private resolveUpload: ((files: SelectedFiles) => void) | null = null;
 
   private topologyFile:   File | null = null;
   private trajectoryFile: File | null = null;
+  private isCollapsed = false;
 
   mount(container: HTMLElement): void {
     this.panelElement = this.buildPanel();
@@ -49,15 +49,39 @@ export class FileUploadPanel {
     this.panelElement?.remove();
   }
 
+  /**
+   * Returns a promise that resolves on the NEXT click of Load Molecule.
+   * Can be called multiple times — each call waits for the next load action.
+   */
   waitForFiles(): Promise<SelectedFiles> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       this.resolveUpload = resolve;
-      this.rejectUpload  = reject;
     });
   }
 
-  collapse(): void { this.panelElement?.classList.add('collapsed'); }
-  expand():   void { this.panelElement?.classList.remove('collapsed'); }
+  collapse(): void {
+    this.isCollapsed = true;
+    this.panelElement?.classList.add('collapsed');
+    this.updateToggleButton();
+  }
+
+  expand(): void {
+    this.isCollapsed = false;
+    this.panelElement?.classList.remove('collapsed');
+    this.updateToggleButton();
+  }
+
+  toggleCollapse(): void {
+    if (this.isCollapsed) this.expand();
+    else this.collapse();
+  }
+
+  private updateToggleButton(): void {
+    this.panelElement?.querySelectorAll<HTMLButtonElement>('.js-panel-toggle').forEach(btn => {
+      btn.title = this.isCollapsed ? 'Open file panel' : 'Collapse file panel';
+      btn.innerHTML = this.isCollapsed ? ICON_CHEVRON_RIGHT : ICON_CHEVRON_LEFT;
+    });
+  }
 
   // -- DOM ------------------------------------------------------------------
 
@@ -65,8 +89,19 @@ export class FileUploadPanel {
     const panel = document.createElement('div');
     panel.className = 'mvr-panel mvr-panel-left';
 
-    panel.innerHTML = `
+    // Tab button — lives outside scroll area, always clickable even when collapsed
+    const toggleTab = document.createElement('button');
+    toggleTab.className = 'mvr-panel-toggle-tab js-panel-toggle';
+    toggleTab.title = 'Collapse file panel';
+    toggleTab.innerHTML = ICON_CHEVRON_LEFT;
+    panel.appendChild(toggleTab);
+
+    // Scroll wrapper holds all the actual content
+    const scrollWrapper = document.createElement('div');
+    scrollWrapper.className = 'mvr-panel-scroll';
+    scrollWrapper.innerHTML = `
       <div>
+        <h2 class="mvr-panel-title" style="margin:0 0 4px;">Load Structure</h2>
         <p style="font-size:var(--text-body-sm);color:var(--on-surface-variant);margin:8px 0 0;line-height:1.5;">
           Load a topology file alone for static view,
           or pair it with a trajectory for animation.
@@ -95,16 +130,20 @@ export class FileUploadPanel {
     `;
 
     this.wireDropZone(
-      panel.querySelector<HTMLElement>('#topology-zone')!,
-      (file) => this.handleTopologyFile(file, panel)
+      scrollWrapper.querySelector<HTMLElement>('#topology-zone')!,
+      (file) => this.handleTopologyFile(file, scrollWrapper)
     );
     this.wireDropZone(
-      panel.querySelector<HTMLElement>('#trajectory-zone')!,
-      (file) => this.handleTrajectoryFile(file, panel)
+      scrollWrapper.querySelector<HTMLElement>('#trajectory-zone')!,
+      (file) => this.handleTrajectoryFile(file, scrollWrapper)
     );
 
-    const loadButton = panel.querySelector<HTMLButtonElement>('.js-load-btn')!;
-    loadButton.addEventListener('click', () => this.handleLoad(panel));
+    panel.appendChild(scrollWrapper);
+
+    const loadButton = scrollWrapper.querySelector<HTMLButtonElement>('.js-load-btn')!;
+    loadButton.addEventListener('click', () => this.handleLoad(scrollWrapper));
+
+    toggleTab.addEventListener('click', () => this.toggleCollapse());
 
     return panel;
   }
@@ -178,6 +217,7 @@ export class FileUploadPanel {
     this.clearError(panel);
     this.topologyFile = file;
     this.updateDropLabel(panel, '#topology-zone', file.name);
+    this.updateDropLabelColor(panel, '#topology-zone', 'var(--secondary)');
     this.updateLoadButton(panel);
   }
 
@@ -189,6 +229,7 @@ export class FileUploadPanel {
     this.clearError(panel);
     this.trajectoryFile = file;
     this.updateDropLabel(panel, '#trajectory-zone', file.name);
+    this.updateDropLabelColor(panel, '#trajectory-zone', 'var(--secondary)');
   }
 
   private handleLoad(panel: HTMLElement): void {
@@ -196,21 +237,40 @@ export class FileUploadPanel {
       this.showError('Please select a topology file first.', panel);
       return;
     }
-    this.resolveUpload({
+    if (!this.resolveUpload) return;
+
+    const resolve = this.resolveUpload;
+    this.resolveUpload = null;
+
+    resolve({
       topologyFile:   this.topologyFile,
       trajectoryFile: this.trajectoryFile,
     });
-    // Collapse after loading so viewport has full width
+
+    // Reset state for next load
+    this.topologyFile   = null;
+    this.trajectoryFile = null;
+    this.updateDropLabel(panel, '#topology-zone',   'Drop file or click to browse');
+    this.updateDropLabelColor(panel, '#topology-zone', 'var(--outline)');
+    this.updateDropLabel(panel, '#trajectory-zone', 'Drop file or click to browse');
+    this.updateDropLabelColor(panel, '#trajectory-zone', 'var(--outline)');
+    this.updateLoadButton(panel);
+
     this.collapse();
   }
 
   // -- Helpers --------------------------------------------------------------
 
-  private updateDropLabel(panel: HTMLElement, selector: string, filename: string): void {
+  private updateDropLabel(panel: HTMLElement, selector: string, text: string): void {
     const label = panel.querySelector<HTMLElement>(`${selector} .drop-label`);
     if (!label) return;
-    label.textContent = filename;
-    label.style.color = 'var(--secondary)';
+    label.textContent = text;
+  }
+
+  private updateDropLabelColor(panel: HTMLElement, selector: string, color: string): void {
+    const label = panel.querySelector<HTMLElement>(`${selector} .drop-label`);
+    if (!label) return;
+    label.style.color = color;
   }
 
   private updateLoadButton(panel: HTMLElement): void {
@@ -229,3 +289,6 @@ export class FileUploadPanel {
     errorEl.style.display = 'none';
   }
 }
+
+const ICON_CHEVRON_LEFT  = `<svg viewBox="0 0 24 24" width="16" height="16" style="stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;"><polyline points="15 18 9 12 15 6"/></svg>`;
+const ICON_CHEVRON_RIGHT = `<svg viewBox="0 0 24 24" width="16" height="16" style="stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;"><polyline points="9 18 15 12 9 6"/></svg>`;
