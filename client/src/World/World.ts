@@ -9,7 +9,7 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { MoleculeController } from "./MoleculeController";
-// import { Cube } from "../components/Cube";
+import { Cube } from "../components/Cube";
 import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { MolecularUIPanel } from "../ui/MolecularUIPanel";
@@ -48,6 +48,7 @@ export class World {
   private keyboard: KeyboardSystem;
 
   private moleculeController!: MoleculeController;
+  private defaultCube: Cube | null = null;
   private interaction!: InteractionSystem;
   private ui!: UISystem;
   private vrPanel!: MolecularUIPanel;
@@ -116,6 +117,29 @@ export class World {
     this.onResize(); // set initial size
 
     // this.init(container); // init() called externally from main.ts after file selection
+
+    // Default cube shown until a molecule is loaded
+    this.defaultCube = new Cube();
+    this.scene.add(this.defaultCube.mesh);
+    this.loop.updatables.push(this.defaultCube);
+  }
+
+  /** Initialise only the DOM UI (toolbar + panels) without loading any molecule.
+   *  Call this on page load so the user sees the 3D viewport immediately.
+   */
+  initUI(container: HTMLElement): void {
+    this.moleculeController = new MoleculeController(this.scene);
+
+    this.ui = new UISystem(
+      container,
+      this.moleculeController,
+      this.renderer,
+      this.scene,
+      { ambient: this.ambient, hemi: this.hemi, keyLight: this.keyLight },
+      () => this.resetView(),
+    );
+    this.ui.init();
+    this.loop.updatables.push(this.ui.getTicker());
   }
 
   async init(
@@ -126,10 +150,24 @@ export class World {
   ) {
     console.log("[World] Initializing...");
 
+    // Dispose the default cube now that a real molecule is loading
+    if (this.defaultCube) {
+      this.scene.remove(this.defaultCube.mesh);
+      this.defaultCube.mesh.geometry.dispose();
+      (this.defaultCube.mesh.material as THREE.Material).dispose();
+      this.defaultCube = null;
+    }
+
     // -- Topology: parse in browser immediately, show static structure -------------
-    this.moleculeController = new MoleculeController(this.scene);
+    // moleculeController was pre-created in initUI(); just load the file into it.
+    if (!this.moleculeController) {
+      this.moleculeController = new MoleculeController(this.scene);
+    }
     await this.moleculeController.loadFromFile(topologyFile);
     console.log("[World] Topology loaded — static structure visible");
+
+    // Tell the UI panels the active structure name
+    this.ui?.setActiveStructureName(topologyFile.name);
 
     // -- VR panel ----------------------------------------------------------------------------
     this.vrPanel = new MolecularUIPanel(
@@ -188,17 +226,9 @@ export class World {
       tick: () => this.tickVRPanel([xrController0, xrController1]),
     });
 
-    // -- ui manager (DOM) ------------------------------------------------------
-    this.ui = new UISystem(container, this.moleculeController, this.renderer, this.scene, {
-      ambient: this.ambient,
-      hemi: this.hemi,
-      keyLight: this.keyLight,
-    }, () => this.resetView()
-  );
-    this.ui.init();
-    console.log("[World] DOM UI system initialized");
+    console.log("[World] DOM UI system already initialized");
 
-    this.loop.updatables.push(this.ui.getTicker()); // for animation and interaction updates
+    // (ui ticker registered in initUI())
 
     // -- Trajectory: fetch from server async (if trajectory was uploaded) ---------
     if (trajectoryFile) {
@@ -815,6 +845,11 @@ export class World {
       zIndex: "500",
     });
     container.appendChild(ele);
+  }
+
+  /** Proxy to UISystem.waitForFiles() — resolves when user clicks Load Molecule. */
+  waitForFiles(): Promise<import('../ui/UISystem').SelectedFiles> {
+    return this.ui.waitForFiles();
   }
 
   start(): void {

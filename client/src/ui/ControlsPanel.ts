@@ -242,7 +242,7 @@ export class ControlsPanel {
         <select id="color-select" class="mvr-select">
           <option value="cpk">CPK</option>
           <option value="elemental">Elemental</option>
-          <option value="Custom">Custom</option>
+          <option value="custom">Custom</option>
         </select>
       </div>
 

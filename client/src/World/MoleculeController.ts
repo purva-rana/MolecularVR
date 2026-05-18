@@ -257,6 +257,23 @@ export class MoleculeController {
     }
   }
 
+  setOpacity(opacity: number): void {
+    if (!this.atomRenderer || !this.bondRenderer) return;
+
+    const clampedOpacity = Math.max(0, Math.min(1, opacity));
+    const transparent = clampedOpacity < 1;
+
+    const atomMaterial = this.atomRenderer.mesh.material as THREE.MeshStandardMaterial;
+    atomMaterial.opacity = clampedOpacity;
+    atomMaterial.transparent = transparent;
+    atomMaterial.needsUpdate = true;
+
+    const bondMaterial = this.bondRenderer.mesh.material as THREE.MeshStandardMaterial;
+    bondMaterial.opacity = clampedOpacity;
+    bondMaterial.transparent = transparent;
+    bondMaterial.needsUpdate = true;
+  }
+
   setVisibility(type: "atoms" | "bonds", visible: boolean): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
 

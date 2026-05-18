@@ -222,10 +222,8 @@ export class UISystem {
       this.moleculeController.setVisibility(type, visible);
     });
 
-    this.controlsPanel.onOpacityChange((_opacity) => {
-      // MoleculeController.setOpacity() - add when ready.
-      // Stub: log only.
-      console.log("[UISystem] opacity:", _opacity);
+    this.controlsPanel.onOpacityChange((opacity) => {
+      this.moleculeController.setOpacity(opacity);
     });
 
     this.controlsPanel.onRecenter(() => this.onResetView());

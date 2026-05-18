@@ -1,6 +1,6 @@
 import type { AtomRenderer } from "../renderer/AtomRenderer";
 import type { BondRenderer } from "../renderer/BondRenderer";
-import type { CartoonRenderer } from "../renderer/CartoonRenderer";
+import type { CartoonRenderer } from "../renderer/cartoon/CartoonRenderer";
 import * as THREE from "three";
 
 export type TrajectoryFrame = {
