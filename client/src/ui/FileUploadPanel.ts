@@ -255,8 +255,7 @@ export class FileUploadPanel {
     this.updateDropLabel(panel, '#trajectory-zone', 'Drop file or click to browse');
     this.updateDropLabelColor(panel, '#trajectory-zone', 'var(--outline)');
     this.updateLoadButton(panel);
-
-    this.collapse();
+    // Panel stays open after load, user can collapse manually via the toggle tab.
   }
 
   // -- Helpers --------------------------------------------------------------
