@@ -312,7 +312,7 @@ export class World {
     this.controls.update();
     this.controls.saveState();
 
-    this.addDevCredit(container);
+    // this.addDevCredit(container);
 
     console.log(
       "[World] Initialization complete. Scene contains",

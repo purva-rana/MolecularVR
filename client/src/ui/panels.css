@@ -428,3 +428,80 @@ body.vr-active #mvr-enter-vr-btn { display: none; }
     margin: 0 auto var(--space-md);
   }
 }
+
+/* ── Share modal ─────────────────────────────────────────── */
+.mvr-share-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+}
+.mvr-share-modal {
+  background: var(--surface-container);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  width: min(480px, 92vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.mvr-share-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mvr-share-modal-title {
+  font-size: var(--text-title-sm);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.mvr-share-preview {
+  width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--outline-variant);
+  object-fit: contain;
+  max-height: 260px;
+  background: #000;
+}
+.mvr-share-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+.mvr-share-actions .mvr-btn-primary,
+.mvr-share-actions .mvr-btn-secondary {
+  flex: 1;
+  font-size: var(--text-body-sm);
+}
+.mvr-btn-secondary {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm) var(--space-md);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.mvr-btn-secondary:hover { background: var(--surface-container-highest); }
+.mvr-share-url-row { display: flex; gap: var(--space-sm); }
+.mvr-share-url-input {
+  flex: 1;
+  background: var(--surface-container-high);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  color: var(--on-surface-variant);
+  font-size: var(--text-body-sm);
+  padding: var(--space-xs) var(--space-sm);
+  outline: none;
+}
+.mvr-share-toast {
+  text-align: center;
+  font-size: var(--text-body-sm);
+  color: var(--secondary);
+  padding: var(--space-xs) 0;
+}

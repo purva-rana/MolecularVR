@@ -47,7 +47,7 @@ export class UISystem {
     keyLight: THREE.DirectionalLight;
   };
   private renderer: THREE.WebGLRenderer;
-  private camera!: THREE.Camera; // set by World.ts after OrbitControls init
+  private camera!: THREE.Camera; // set by World.ts 
   private onResetView: () => void;
 
   private toolbar!: Toolbar;
@@ -238,9 +238,7 @@ export class UISystem {
 
     this.controlsPanel.onScreenshot(() => this.takeScreenshot());
 
-    this.controlsPanel.onShare(() => {
-      navigator.clipboard?.writeText(window.location.href).catch(() => {});
-    });
+    this.controlsPanel.onShare(() => this.openShareModal());
   }
 
   private wireVRCallbacks(): void {
@@ -286,5 +284,62 @@ export class UISystem {
     link.download = `molecular-vr-${Date.now()}.png`;
     link.href = this.renderer.domElement.toDataURL("image/png");
     link.click();
+    // return this.renderer.domElement.toDataURL('image/png');
+  }
+
+
+  private openShareModal(): void {
+    const imgDataUrl = this.renderer.domElement.toDataURL('image/png');
+    const pageUrl    = window.location.href;
+
+    document.querySelector('.mvr-share-modal-backdrop')?.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'mvr-share-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="mvr-share-modal">
+        <div class="mvr-share-modal-header">
+          <span class="mvr-share-modal-title">Share</span>
+          <button class="mvr-icon-btn js-share-close" title="Close">
+            <svg viewBox="0 0 24 24" width="18" height="18" style="stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <img class="mvr-share-preview" src="${imgDataUrl}" alt="Molecule screenshot" />
+        <div class="mvr-share-actions">
+          <button class="mvr-btn-primary js-share-download">&#11015; Download Image</button>
+          <button class="mvr-btn-secondary js-share-copy-url">&#128279; Copy Link</button>
+        </div>
+        <div class="mvr-share-url-row">
+          <input class="mvr-share-url-input" type="text" readonly value="${pageUrl}" />
+        </div>
+        <div class="mvr-share-toast" style="display:none;">Link copied!</div>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+
+    backdrop.querySelector('.js-share-close')!
+      .addEventListener('click', () => backdrop.remove());
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    });
+
+    backdrop.querySelector('.js-share-download')!
+      .addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.download = `molecular-vr-${Date.now()}.png`;
+        a.href = imgDataUrl;
+        a.click();
+      });
+
+    const copyBtn = backdrop.querySelector<HTMLButtonElement>('.js-share-copy-url')!;
+    const toast   = backdrop.querySelector<HTMLElement>('.mvr-share-toast')!;
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(pageUrl).then(() => {
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, 2000);
+      });
+    });
   }
 }
