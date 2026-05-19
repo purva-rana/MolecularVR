@@ -174,8 +174,9 @@ export class World {
 
     // Re-point UISystem callbacks to the fresh controller instance
     this.ui?.setMoleculeController(this.moleculeController);
-    // Tell the UI panels the active structure name
+    // Tell the UI panels the active structure name + refresh subset toggles
     this.ui?.setActiveStructureName(topologyFile.name);
+    this.ui?.refreshSubsetToggles();
 
     // -- VR panel ----------------------------------------------------------------------------
     this.vrPanel = new MolecularUIPanel(

@@ -25,7 +25,7 @@
  */
 
 import * as THREE from "three";
-import type { MoleculeController } from "../World/MoleculeController";
+import type { MoleculeController, SubsetLayer } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
 import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
 
@@ -150,6 +150,11 @@ export class UISystem {
     this.moleculeController = controller;
   }
 
+  refreshSubsetToggles(): void {
+    const layers = this.moleculeController.getSubsetLayers();
+    this.controlsPanel.setSubsetLayers(layers);
+  }
+
   setActiveStructureName(name: string): void {
     this.toolbar?.setActiveStructureName(name);
     this.controlsPanel?.setActiveStructureName(name);
@@ -236,6 +241,10 @@ export class UISystem {
 
     this.controlsPanel.onRecenter(() => this.onResetView());
 
+    this.controlsPanel.onSubsetVisibilityChange((layer, visible) => {
+      this.moleculeController.setSubsetVisibility(layer as SubsetLayer, visible);
+    });
+
     this.controlsPanel.onScreenshot(() => this.takeScreenshot());
 
     this.controlsPanel.onShare(() => this.openShareModal());
@@ -275,7 +284,6 @@ export class UISystem {
   }
 
   private takeScreenshot(): void {
-    // renderer.domElement already has the last rendered frame
     this.renderer.render(
       this.scene,
       this.camera,

@@ -54,6 +54,7 @@ export class ControlsPanel {
   private recenterCallbacks:       Array<() => void>                           = [];
   private screenshotCallbacks:     Array<() => void>                           = [];
   private shareCallbacks:          Array<() => void>                           = [];
+  private subsetVisibilityCallbacks: Array<(layer: string, v: boolean) => void> = [];
 
   mount(container: HTMLElement): void {
     this.panelElement = this.buildPanel();
@@ -72,6 +73,56 @@ export class ControlsPanel {
   setActiveStructureName(name: string): void {
     const subtitle = this.panelElement?.querySelector<HTMLElement>('.mvr-panel-subtitle');
     if (subtitle) subtitle.textContent = `Active Structure: ${name.toUpperCase()}`;
+  }
+
+  /**
+   * Called after molecule load. Renders dynamic visibility toggles for each
+   * detected molecular subset (protein, ligand, solvent, hydrogen, dna, rna).
+   */
+  setSubsetLayers(layers: string[]): void {
+    const container = this.panelElement?.querySelector<HTMLElement>('#subset-toggles');
+    if (!container) return;
+    container.innerHTML = '';
+    if (layers.length === 0) return;
+
+    const LAYER_LABELS: Record<string, string> = {
+      protein:  'Protein',
+      dna:      'DNA',
+      rna:      'RNA',
+      ligand:   'Ligand',
+      solvent:  'Solvent / Ions',
+      hydrogen: 'Hydrogens',
+    };
+    // Preferred display order
+    const ORDER = ['protein','dna','rna','ligand','solvent','hydrogen'];
+    const sorted = [...layers].sort(
+      (a, b) => (ORDER.indexOf(a) ?? 99) - (ORDER.indexOf(b) ?? 99)
+    );
+
+    for (const layer of sorted) {
+      const row = document.createElement('div');
+      row.className = 'mvr-toggle-row';
+      const id = `subset-toggle-${layer}`;
+      row.innerHTML = `
+        <span class="mvr-toggle-label">${LAYER_LABELS[layer] ?? layer}</span>
+        <label class="mvr-toggle">
+          <input type="checkbox" id="${id}" checked />
+          <span class="mvr-toggle-track"></span>
+        </label>`;
+      container.appendChild(row);
+      row.querySelector<HTMLInputElement>(`#${id}`)!
+        .addEventListener('change', (e) => {
+          const checked = (e.target as HTMLInputElement).checked;
+          this.subsetVisibilityCallbacks.forEach(cb => cb(layer, checked));
+        });
+    }
+    // Show the section
+    const section = this.panelElement?.querySelector<HTMLElement>('#subset-section');
+    if (section) section.style.display = layers.length > 0 ? 'block' : 'none';
+  }
+
+  onSubsetVisibilityChange(cb: (layer: string, v: boolean) => void): void {
+    this.subsetVisibilityCallbacks.push(cb);
   }
 
   unlockCartoonMode(): void {
@@ -267,6 +318,12 @@ export class ControlsPanel {
             </label>
           </div>
         </div>
+      </div>
+
+      <!-- Per-subset visibility (populated dynamically after molecule load) -->
+      <div id="subset-section" style="display:none;">
+        <p class="mvr-section-label" style="margin-top:var(--space-sm);">By Component</p>
+        <div id="subset-toggles" style="display:flex;flex-direction:column;gap:var(--space-xs);"></div>
       </div>
 
       <!-- Opacity slider -->

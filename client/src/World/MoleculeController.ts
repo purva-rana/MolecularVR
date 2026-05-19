@@ -8,13 +8,43 @@ import type { Atom, Bond } from "../molstar/molstarUtils";
 import { TrajectoryPlayer } from "./TrajectoryPlayer";
 import type { TrajectoryFrame } from "./TrajectoryPlayer";
 import { atomsToFloat32 } from "../molstar/molstarUtils";
-import { CPK_COLORS, ELEMENT_COLORS } from "../utils/elementProperties";
+import { CPK_COLORS, ELEMENT_COLORS, ELEMENT_RADII } from "../utils/elementProperties";
+const VISUAL_SCALE_FACTOR = 1.5; // must match AtomRenderer's VISUAL_SCALE
 import type {
   SecondaryStructureCode,
   TrajectoryDataResponse,
 } from "../shared/types.js";
 
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
+
+// ── Molecular subset classification ──────────────────────────────────────────
+export type SubsetLayer =
+  | 'protein' | 'dna' | 'rna'   // polymer types
+  | 'ligand'                      // small-molecule heteroatoms
+  | 'solvent'                     // water / ions
+  | 'hydrogen';                   // H atoms on any layer
+
+const SOLVENT_RESIDUES = new Set([
+  'HOH','WAT','SOL','TIP3','TIP4','SPC','NA','CL','K','MG','CA','ZN','FE','MN',
+  'CU','NI','CO','NA+','CL-','K+','MG2+','CA2+',
+]);
+const AMINO_ACIDS = new Set([
+  'ALA','ARG','ASN','ASP','CYS','GLN','GLU','GLY','HIS','ILE','LEU','LYS','MET',
+  'PHE','PRO','SER','THR','TRP','TYR','VAL','MSE','SEC','PYL','HID','HIE','HIP','CYX',
+]);
+const DNA_RESIDUES = new Set(['DA','DC','DG','DT','DI']);
+const RNA_RESIDUES = new Set(['A','C','G','U','I']);
+
+export function classifyAtom(atom: import('../molstar/molstarUtils').Atom): SubsetLayer {
+  const el  = atom.element.toUpperCase();
+  const res = atom.residueName.trim().toUpperCase();
+  if (SOLVENT_RESIDUES.has(res))  return 'solvent';
+  if (el === 'H' || el === 'D') return 'hydrogen';
+  if (AMINO_ACIDS.has(res))       return 'protein';
+  if (DNA_RESIDUES.has(res))      return 'dna';
+  if (RNA_RESIDUES.has(res))      return 'rna';
+  return 'ligand'; // anything else with heavy atoms is a small-molecule ligand
+}
 
 /*
 MoleculeController is responsible for:
@@ -39,6 +69,10 @@ export class MoleculeController {
   private trajectoryPlayer!: TrajectoryPlayer;
 
   private selectedAtom: number | null = null;
+  // Maps each subset layer to the atom indices that belong to it
+  private subsetIndices: Map<SubsetLayer, number[]> = new Map();
+  // Per-subset visibility state (default all visible)
+  private subsetVisibility: Map<SubsetLayer, boolean> = new Map();
   private scheme: Record<string, number> = CPK_COLORS;
   private currentRepresentation: RepresentationMode = "spacefill";
 
@@ -66,6 +100,18 @@ export class MoleculeController {
     this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
 
     this.centerMolecule(positions);
+
+    // Build per-subset index lists for selective visibility
+    this.subsetIndices.clear();
+    this.subsetVisibility.clear();
+    for (let i = 0; i < this.atoms.length; i++) {
+      const layer = classifyAtom(this.atoms[i]);
+      if (!this.subsetIndices.has(layer)) this.subsetIndices.set(layer, []);
+      this.subsetIndices.get(layer)!.push(i);
+    }
+    for (const layer of this.subsetIndices.keys()) {
+      this.subsetVisibility.set(layer, true);
+    }
 
     this.setRepresentation("spacefill");
     this.setColorScheme("cpk");
@@ -276,6 +322,41 @@ export class MoleculeController {
     bondMaterial.opacity = clampedOpacity;
     bondMaterial.transparent = transparent;
     bondMaterial.needsUpdate = true;
+  }
+
+  /** Returns all subset layers present in the loaded molecule. */
+  getSubsetLayers(): SubsetLayer[] {
+    return Array.from(this.subsetIndices.keys());
+  }
+
+  /** Show or hide all atoms belonging to a given subset layer. */
+  setSubsetVisibility(layer: SubsetLayer, visible: boolean): void {
+    this.subsetVisibility.set(layer, visible);
+    const indices = this.subsetIndices.get(layer);
+    if (!indices || !this.atomRenderer) return;
+
+    const mesh = this.atomRenderer.mesh;
+    const matrix = new THREE.Matrix4();
+    const zeroScale = new THREE.Matrix4().makeScale(0, 0, 0);
+
+    for (const i of indices) {
+      if (visible) {
+        // Restore original matrix: recompute from atom position + element radius
+        const atom = this.atoms[i];
+        const el = atom.element.toUpperCase();
+        const radius =
+          (ELEMENT_RADII[el] ?? ELEMENT_RADII.DEFAULT ?? 0.4) * VISUAL_SCALE_FACTOR;
+        matrix.compose(
+          new THREE.Vector3(atom.x, atom.y, atom.z),
+          new THREE.Quaternion(),
+          new THREE.Vector3(radius, radius, radius),
+        );
+        mesh.setMatrixAt(i, matrix);
+      } else {
+        mesh.setMatrixAt(i, zeroScale);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   setVisibility(type: "atoms" | "bonds", visible: boolean): void {
