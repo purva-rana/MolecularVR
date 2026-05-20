@@ -1,9 +1,12 @@
 /**
- * ControlsPanel.ts
- *
- * Right sidebar — molecular controls and atom inspector.
+ * ControlsPanel.ts — right sidebar molecular controls.
  *
  * Changes:
+ *   a) resetToLoadDefaults() fires ball-stick mode defaults + fires subset callbacks to sync controller
+ *   b/c) setSubsetLayers fires subset visibility callbacks immediately so controller matches UI from load
+ *       Cartoon defaults: protein/dna/rna ON, everything else OFF
+ *   d) applyModeDefaults fires all subset callbacks when switching modes
+ *
  *   - Default representation: ball-stick
  *   - Mode-dependent default toggle states (spacefill: atoms ON bonds OFF,
  *     ball-stick: both ON, cartoon: both OFF) applied on repr change
@@ -34,6 +37,7 @@
 import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
 import type { Atom } from "../molstar/molstarUtils";
 import type { SubsetLayer } from "../World/MoleculeController";
+import { CARTOON_POLYMER_LAYERS } from "../World/MoleculeController";
 
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 export type ColorSchemeMode = "cpk" | "elemental" | "custom";
@@ -125,10 +129,30 @@ export class ControlsPanel {
   }
 
   /**
-   * Builds per-component subset toggles. Each base layer gets a parent row,
-   * with an indented child hydrogen toggle below it (if hydrogens detected).
+   * Called on every molecule load — resets repr select and atom/bond toggles to
+   * ball-stick defaults, fires all callbacks so MoleculeController stays in sync.
+   */
+  resetToLoadDefaults(): void {
+    if (!this.panelElement) return;
+    const reprSelect =
+      this.panelElement.querySelector<HTMLSelectElement>("#repr-select")!;
+    reprSelect.value = "ball-stick";
+    this.representationMode = "ball-stick";
+    this.applyModeDefaults(
+      "ball-stick",
+      this.panelElement,
+      true /* fireRepresentationCb */,
+    );
+  }
+
+  /**
+   * Builds per-component subset toggles and immediately fires subset visibility
+   * callbacks so MoleculeController's state matches the UI without requiring
+   * the user to touch any toggle.
    *
-   * In cartoon mode all components default to OFF. In other modes they default ON.
+   * Default checked states:
+   *   ball-stick / spacefill — all components ON
+   *   cartoon               — protein/dna/rna ON, everything else OFF
    */
   setSubsetLayers(layers: SubsetLayer[]): void {
     const container =
@@ -142,13 +166,17 @@ export class ControlsPanel {
     const hydrogenLayers = new Set(layers.filter((l) => l.endsWith("_h")));
 
     const sortedBaseLayers = [...baseLayers].sort(
-      (a, b) => (LAYER_ORDER.indexOf(a) ?? 99) - (LAYER_ORDER.indexOf(b) ?? 99),
+      (a, b) =>
+        (LAYER_ORDER.indexOf(a) >= 0 ? LAYER_ORDER.indexOf(a) : 99) -
+        (LAYER_ORDER.indexOf(b) >= 0 ? LAYER_ORDER.indexOf(b) : 99),
     );
 
     const isCartoon = this.representationMode === "cartoon";
 
     for (const baseLayer of sortedBaseLayers) {
-      const defaultChecked = !isCartoon; // cartoon: all off by default
+      const defaultChecked = isCartoon
+        ? CARTOON_POLYMER_LAYERS.has(baseLayer as any)
+        : true;
       const hydrogenLayer = `${baseLayer}_h` as SubsetLayer;
       const hasHydrogens = hydrogenLayers.has(hydrogenLayer);
 
@@ -169,14 +197,19 @@ export class ControlsPanel {
         .addEventListener("change", (e) => {
           const checked = (e.target as HTMLInputElement).checked;
           this.subsetVisibilityCallbacks.forEach((cb) =>
-            cb(baseLayer, checked),
+            cb(baseLayer as SubsetLayer, checked),
           );
         });
 
-      // Child hydrogen row (indented)
+      // Fire initial state callback so controller matches the checkbox
+      this.subsetVisibilityCallbacks.forEach((cb) =>
+        cb(baseLayer as SubsetLayer, defaultChecked),
+      );
+
+      // Child hydrogen row
       if (hasHydrogens) {
         const hydrogenRow = document.createElement("div");
-        hydrogenRow.className = "mvr-toggle-row mvr-toggle-row-child";
+        hydrogenRow.className = "mvr-toggle-row";
         hydrogenRow.style.cssText = "padding-left: 20px; opacity: 0.8;";
         const hydrogenId = `subset-toggle-${hydrogenLayer}`;
         hydrogenRow.innerHTML = `
@@ -197,6 +230,11 @@ export class ControlsPanel {
               cb(hydrogenLayer, checked),
             );
           });
+
+        // Fire initial state callback for hydrogens too
+        this.subsetVisibilityCallbacks.forEach((cb) =>
+          cb(hydrogenLayer, defaultChecked),
+        );
       }
     }
 
@@ -302,8 +340,7 @@ export class ControlsPanel {
     inspector.innerHTML = `
       <div class="mvr-atom-chip">${atom.element ?? "?"}</div>
       <div class="mvr-atom-index">index ${index}</div>
-      <table class="mvr-atom-table">${rowsHTML}</table>
-    `;
+      <table class="mvr-atom-table">${rowsHTML}</table>`;
     inspector.style.display = "block";
   }
 
@@ -334,18 +371,9 @@ export class ControlsPanel {
           ${molecules
             .map(
               (mol) => `
-            <div style="
-              display:flex;align-items:center;justify-content:space-between;
-              padding:8px var(--space-sm);
-              background:var(--surface-container);
-              border-radius:var(--radius-md);
-              border:1px solid var(--outline-variant);
-            ">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px var(--space-sm);background:var(--surface-container);border-radius:var(--radius-md);border:1px solid var(--outline-variant);">
               <div style="display:flex;align-items:center;gap:8px;">
-                <span style="
-                  width:8px;height:8px;border-radius:50%;flex-shrink:0;
-                  background:${MOLECULE_TYPE_COLORS[mol.type]};
-                "></span>
+                <span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${MOLECULE_TYPE_COLORS[mol.type]};"></span>
                 <span style="font-size:var(--text-body-sm);color:var(--on-surface);">${mol.name}</span>
                 <span style="font-family:var(--font-mono);font-size:9px;color:var(--outline);letter-spacing:0.06em;text-transform:uppercase;">${mol.type}</span>
               </div>
@@ -353,15 +381,12 @@ export class ControlsPanel {
                 <input type="checkbox" checked data-molecule-id="${mol.id}" class="js-scene-tree-toggle" />
                 <span class="mvr-toggle-track"></span>
               </label>
-            </div>
-          `,
+            </div>`,
             )
             .join("")}
         </div>
       </div>
-      <div class="mvr-divider"></div>
-    `;
-
+      <div class="mvr-divider"></div>`;
     this.panelElement.insertBefore(section, this.panelElement.firstChild);
   }
 
@@ -496,16 +521,13 @@ export class ControlsPanel {
       <!-- Bottom actions -->
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:var(--space-sm);">
         <button class="mvr-btn-ghost js-recenter-btn" style="width:100%;">
-          ${ICON_CROSSHAIR}
-          Recenter Molecule
+          ${ICON_CROSSHAIR} Recenter Molecule
         </button>
         <div class="mvr-btn-row">
           <button class="mvr-btn-ghost js-screenshot-btn" title="Screenshot">${ICON_CAMERA}</button>
           <button class="mvr-btn-ghost js-share-btn"      title="Share">${ICON_SHARE}</button>
         </div>
-      </div>
-    `;
-
+      </div>`;
     this.wireControlEvents(panel);
     return panel;
   }
@@ -518,8 +540,7 @@ export class ControlsPanel {
         const mode = (e.target as HTMLSelectElement)
           .value as RepresentationMode;
         this.representationMode = mode;
-        this.applyModeDefaults(mode, panel);
-        this.representationCallbacks.forEach((cb) => cb(mode));
+        this.applyModeDefaults(mode, panel, true);
       });
 
     // Color scheme
@@ -539,6 +560,7 @@ export class ControlsPanel {
         this.showAtoms = checked;
         this.visibilityCallbacks.forEach((cb) => cb("atoms", checked));
       });
+
     panel
       .querySelector<HTMLInputElement>("#toggle-bonds")!
       .addEventListener("change", (e) => {
@@ -579,56 +601,71 @@ export class ControlsPanel {
     panel.addEventListener("change", (e) => {
       const target = e.target as HTMLInputElement;
       if (!target.classList.contains("js-scene-tree-toggle")) return;
-      const moleculeId = target.dataset.moleculeId!;
       panel.dispatchEvent(
         new CustomEvent("scene-tree-toggle", {
           bubbles: true,
-          detail: { moleculeId, visible: target.checked },
+          detail: {
+            moleculeId: target.dataset.moleculeId!,
+            visible: target.checked,
+          },
         }),
       );
     });
   }
 
   /**
-   * Updates atom/bond toggle UI checkboxes to match mode defaults.
-   * Fires the visibility callbacks so MoleculeController stays in sync.
-   * Toggles remain enabled — user can still override after this.
+   * Applies atom/bond toggle defaults for a given mode and fires all callbacks.
+   * Also resets all component subset checkboxes to their mode-appropriate defaults
+   * and fires subset callbacks for each, keeping controller in sync.
+   *
+   * fireRepresentationCb: pass true when mode changed (not just on load reset).
    */
   private applyModeDefaults(
     mode: RepresentationMode,
     panel: HTMLElement,
+    fireRepresentationCb = false,
   ): void {
     const defaults = MODE_DEFAULTS[mode];
 
     const atomsToggle = panel.querySelector<HTMLInputElement>("#toggle-atoms")!;
     const bondsToggle = panel.querySelector<HTMLInputElement>("#toggle-bonds")!;
-
     atomsToggle.checked = defaults.atoms;
     bondsToggle.checked = defaults.bonds;
     this.showAtoms = defaults.atoms;
     this.showBonds = defaults.bonds;
 
+    if (fireRepresentationCb) {
+      this.representationCallbacks.forEach((cb) => cb(mode));
+    }
     this.visibilityCallbacks.forEach((cb) => cb("atoms", defaults.atoms));
     this.visibilityCallbacks.forEach((cb) => cb("bonds", defaults.bonds));
 
-    // In cartoon mode, reset all component toggles to OFF
-    // In other modes, reset them to ON
+    // Reset all component toggles to mode-appropriate defaults and fire callbacks
     const subsetContainer = panel.querySelector<HTMLElement>("#subset-toggles");
-    if (subsetContainer) {
-      subsetContainer
-        .querySelectorAll<HTMLInputElement>("input[type=checkbox]")
-        .forEach((input) => {
-          const newChecked = mode !== "cartoon";
-          if (input.checked !== newChecked) {
-            input.checked = newChecked;
-            // Extract layer from id, e.g. "subset-toggle-protein_h" → "protein_h"
-            const layer = input.id.replace("subset-toggle-", "") as SubsetLayer;
-            this.subsetVisibilityCallbacks.forEach((cb) =>
-              cb(layer, newChecked),
-            );
-          }
-        });
-    }
+    if (!subsetContainer) return;
+
+    subsetContainer
+      .querySelectorAll<HTMLInputElement>("input[type=checkbox]")
+      .forEach((input) => {
+        const layer = input.id.replace("subset-toggle-", "") as SubsetLayer;
+        const isHydrogenLayer = layer.endsWith("_h");
+        const baseLayer = isHydrogenLayer
+          ? (layer.slice(0, -2) as SubsetLayer)
+          : layer;
+
+        let newChecked: boolean;
+        if (mode === "cartoon") {
+          // Polymer layers ON, everything else OFF
+          newChecked = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
+        } else {
+          newChecked = true;
+        }
+
+        if (input.checked !== newChecked) {
+          input.checked = newChecked;
+          this.subsetVisibilityCallbacks.forEach((cb) => cb(layer, newChecked));
+        }
+      });
   }
 }
 

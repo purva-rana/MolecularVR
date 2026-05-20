@@ -152,6 +152,7 @@ export class UISystem {
 
   refreshSubsetToggles(): void {
     const layers = this.moleculeController.getSubsetLayers();
+    this.controlsPanel.resetToLoadDefaults();  // reset repr select + atom/bond toggles to ball-stick
     this.controlsPanel.setSubsetLayers(layers);
   }
 

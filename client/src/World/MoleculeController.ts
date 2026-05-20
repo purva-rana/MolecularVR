@@ -43,6 +43,13 @@ export type SubsetLayer =
   | "solvent_h"
   | "other_h";
 
+// Polymer layers that the cartoon mesh represents — visible by default in cartoon mode
+export const CARTOON_POLYMER_LAYERS = new Set<SubsetLayer>([
+  "protein",
+  "dna",
+  "rna",
+]);
+
 const WATER_RESIDUES = new Set([
   "HOH",
   "WAT",
@@ -84,7 +91,6 @@ const ION_RESIDUES = new Set([
   "F",
   "BR",
   "I",
-  "SO4",
 ]);
 const LIPID_RESIDUES = new Set([
   "POPC",
@@ -111,12 +117,10 @@ const LIPID_RESIDUES = new Set([
   "PIP3",
   "SM",
   "GM1",
-  // common CHARMM lipid names
   "PLPC",
   "SOPC",
   "SAPC",
   "SDPC",
-  "POPE",
   "PUPE",
 ]);
 const AMINO_ACIDS = new Set([
@@ -187,7 +191,6 @@ const RNA_RESIDUES = new Set([
   "U3",
 ]);
 
-/** Returns the base component layer for an atom (ignoring hydrogen status). */
 function classifyBaseComponent(
   atom: Atom,
 ): Exclude<SubsetLayer, `${string}_h`> {
@@ -199,7 +202,6 @@ function classifyBaseComponent(
   if (AMINO_ACIDS.has(res)) return "protein";
   if (DNA_RESIDUES.has(res)) return "dna";
   if (RNA_RESIDUES.has(res)) return "rna";
-  // Anything remaining: if single-atom residue and it's a metal/ion element treat as ion
   if (
     [
       "LI",
@@ -229,18 +231,10 @@ function classifyBaseComponent(
 
 export function classifyAtom(atom: Atom): SubsetLayer {
   const el = atom.element.toUpperCase();
-  const isHydrogen = el === "H" || el === "D";
   const base = classifyBaseComponent(atom);
-  return isHydrogen ? (`${base}_h` as SubsetLayer) : base;
+  return el === "H" || el === "D" ? (`${base}_h` as SubsetLayer) : base;
 }
 
-/*
-MoleculeController is responsible for:
-- Loading and parsing molecular data (atoms, bonds, secondary structure).
-- Managing renderers for different representations (AtomRenderer, BondRenderer, CartoonRenderer).
-- Handling trajectory playback via TrajectoryPlayer.
-- Managing user interactions like atom selection and representation switching.
-*/
 export class MoleculeController {
   private scene: THREE.Scene;
   private parser = new MolstarParser();
@@ -257,13 +251,19 @@ export class MoleculeController {
 
   private selectedAtom: number | null = null;
   private subsetIndices: Map<SubsetLayer, number[]> = new Map();
+  // Per-atom visibility state — source of truth for bond masking
+  private atomVisible: boolean[] = [];
+  // Per-subset visibility state (true = visible)
   private subsetVisibility: Map<SubsetLayer, boolean> = new Map();
   private scheme: Record<string, number> = CPK_COLORS;
-  private currentRepresentation: RepresentationMode = "ball-stick"; // default changed to ball-stick
+  private currentRepresentation: RepresentationMode = "ball-stick";
 
-  // Manual overrides: user explicitly toggled atoms/bonds independent of mode
+  // Manual overrides for the global atom/bond toggles — null means "use mode default"
   private manualShowAtoms: boolean | null = null;
   private manualShowBonds: boolean | null = null;
+
+  // Atom scale for the current mode — used when restoring hidden atoms
+  private currentAtomScale = 0.4; // ball-stick default
 
   public group = new THREE.Group();
   public centroid = new THREE.Vector3();
@@ -290,6 +290,7 @@ export class MoleculeController {
 
     this.centerMolecule(positions);
 
+    // Build subset index maps
     this.subsetIndices.clear();
     this.subsetVisibility.clear();
     for (let i = 0; i < this.atoms.length; i++) {
@@ -297,11 +298,13 @@ export class MoleculeController {
       if (!this.subsetIndices.has(layer)) this.subsetIndices.set(layer, []);
       this.subsetIndices.get(layer)!.push(i);
     }
+
+    // All atoms visible initially
+    this.atomVisible = new Array(this.atoms.length).fill(true);
     for (const layer of this.subsetIndices.keys()) {
       this.subsetVisibility.set(layer, true);
     }
 
-    // Default: ball-stick
     this.manualShowAtoms = null;
     this.manualShowBonds = null;
     this.setRepresentation("ball-stick");
@@ -318,15 +321,12 @@ export class MoleculeController {
 
   private buildCartoonRenderer(): void {
     if (!this.ssPerResidue || this.atoms.length === 0) return;
-
     if (this.cartoonRenderer) {
       this.group.remove(this.cartoonRenderer.mesh);
       this.cartoonRenderer.dispose();
     }
-
     this.cartoonRenderer = new CartoonRenderer(this.atoms, this.ssPerResidue);
     this.group.add(this.cartoonRenderer.mesh);
-
     this.applyRepresentationVisibility(this.currentRepresentation);
   }
 
@@ -341,13 +341,9 @@ export class MoleculeController {
     const frames: TrajectoryFrame[] = data.frames.map((base64Frame, index) => {
       const binaryString = atob(base64Frame);
       const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
+      for (let i = 0; i < binaryString.length; i++)
         bytes[i] = binaryString.charCodeAt(i);
-      }
-      return {
-        frameIndex: index,
-        coordinates: new Float32Array(bytes.buffer),
-      };
+      return { frameIndex: index, coordinates: new Float32Array(bytes.buffer) };
     });
 
     this.trajectoryPlayer = new TrajectoryPlayer(
@@ -356,7 +352,6 @@ export class MoleculeController {
       this.cartoonRenderer,
       this.centroid,
     );
-
     this.trajectoryPlayer.loadFrames(frames);
     console.log(`[MoleculeController] Loaded ${frames.length} frames`);
   }
@@ -377,11 +372,9 @@ export class MoleculeController {
   private centerMolecule(positions: Float32Array): void {
     const center = computeCentroid(positions);
     this.centroid.copy(center);
-
     this.atomRenderer.mesh.position.set(0, 0, 0);
     this.bondRenderer.mesh.position.set(0, 0, 0);
     this.group.position.set(-center.x, -center.y, -center.z);
-
   }
 
   resetTransform(): void {
@@ -436,11 +429,12 @@ export class MoleculeController {
   }
 
   /**
-   * Applies visibility based on mode + manual overrides.
-   * Mode defaults:
-   *   spacefill  → atoms ON,  bonds OFF
-   *   ball-stick → atoms ON,  bonds ON
-   *   cartoon    → atoms OFF, bonds OFF (cartoon mesh shown; ligands shown in ball-stick)
+   * Mode visibility defaults:
+   *   spacefill  → atoms ON (scale 1.0), bonds OFF
+   *   ball-stick → atoms ON (scale 0.4), bonds ON
+   *   cartoon    → atoms OFF, bonds OFF; cartoon mesh visible per protein subset state
+   *
+   * Manual overrides from the Show Atoms / Show Bonds toggles are respected when set.
    */
   private applyRepresentationVisibility(mode: RepresentationMode): void {
     const defaultAtoms = mode !== "cartoon";
@@ -455,9 +449,20 @@ export class MoleculeController {
     this.atomRenderer.mesh.visible = showAtoms;
     this.bondRenderer.mesh.visible = showBonds;
 
+    if (mode === "spacefill") {
+      this.currentAtomScale = 1.0;
+      this.atomRenderer.setScale(1.0);
+    }
+    if (mode === "ball-stick") {
+      this.currentAtomScale = 0.4;
+      this.atomRenderer.setScale(0.4);
+    }
+    if (mode === "cartoon") {
+      this.currentAtomScale = 0.4;
+      this.atomRenderer.setScale(0.4);
+    }
+
     if (this.cartoonRenderer) {
-      // In cartoon mode: cartoon visibility is tied to protein subset visibility.
-      // Non-protein subsets (ligands etc.) visible via atoms/bonds when their subset toggle is on.
       if (showCartoon) {
         const proteinVisible = this.subsetVisibility.get("protein") ?? true;
         this.cartoonRenderer.mesh.visible = proteinVisible;
@@ -465,15 +470,10 @@ export class MoleculeController {
         this.cartoonRenderer.mesh.visible = false;
       }
     }
-
-    if (mode === "spacefill") this.atomRenderer.setScale(1.0);
-    if (mode === "ball-stick") this.atomRenderer.setScale(0.4);
-    if (mode === "cartoon") this.atomRenderer.setScale(0.4); // ligands use ball-stick scale in cartoon mode
   }
 
   setColorScheme(mode: "cpk" | "elemental" | "custom"): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
-
     if (mode === "elemental") {
       this.scheme = ELEMENT_COLORS;
     } else if (mode === "custom") {
@@ -487,49 +487,52 @@ export class MoleculeController {
     } else {
       this.scheme = CPK_COLORS;
     }
-
     this.atomRenderer.setColorScheme(
       this.atoms.map((a) => a.element),
       this.scheme,
     );
     this.bondRenderer.updateColors(this.atoms, this.scheme);
-
     if (this.selectedAtom !== null) {
-      const color = new THREE.Color(0xffff00);
-      this.atomRenderer.mesh.setColorAt(this.selectedAtom, color);
+      this.atomRenderer.mesh.setColorAt(
+        this.selectedAtom,
+        new THREE.Color(0xffff00),
+      );
       this.atomRenderer.mesh.instanceColor!.needsUpdate = true;
     }
   }
 
   setOpacity(opacity: number): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
-
-    const clampedOpacity = Math.max(0, Math.min(1, opacity));
-    const transparent = clampedOpacity < 1;
-
-    const atomMaterial = this.atomRenderer.mesh
-      .material as THREE.MeshStandardMaterial;
-    atomMaterial.opacity = clampedOpacity;
-    atomMaterial.transparent = transparent;
-    atomMaterial.needsUpdate = true;
-
-    const bondMaterial = this.bondRenderer.mesh
-      .material as THREE.MeshStandardMaterial;
-    bondMaterial.opacity = clampedOpacity;
-    bondMaterial.transparent = transparent;
-    bondMaterial.needsUpdate = true;
+    const v = Math.max(0, Math.min(1, opacity));
+    const t = v < 1;
+    (this.atomRenderer.mesh.material as THREE.MeshStandardMaterial).opacity = v;
+    (
+      this.atomRenderer.mesh.material as THREE.MeshStandardMaterial
+    ).transparent = t;
+    (
+      this.atomRenderer.mesh.material as THREE.MeshStandardMaterial
+    ).needsUpdate = true;
+    (this.bondRenderer.mesh.material as THREE.MeshStandardMaterial).opacity = v;
+    (
+      this.bondRenderer.mesh.material as THREE.MeshStandardMaterial
+    ).transparent = t;
+    (
+      this.bondRenderer.mesh.material as THREE.MeshStandardMaterial
+    ).needsUpdate = true;
   }
 
-  /** Returns all base component layers present (no hydrogen layers — those are children in the UI). */
   getSubsetLayers(): SubsetLayer[] {
     return Array.from(this.subsetIndices.keys());
   }
 
   /**
-   * Show or hide all atoms belonging to a given subset layer.
-   * For hydrogen layers (e.g. 'protein_h'), only hydrogens of that component are affected.
-   * For a base layer (e.g. 'protein'), heavy atoms are toggled; in cartoon mode the cartoon mesh
-   * visibility is additionally updated to match.
+   * Show or hide atoms for a subset layer, then re-sync bonds so only bonds
+   * between two currently-visible atoms are rendered. O(bonds) per call.
+   *
+   * Special cases:
+   *   - 'protein' in cartoon mode also toggles the cartoon mesh.
+   *   - Non-protein layers in cartoon mode enable/disable the atom+bond renderers
+   *     based on whether any non-protein component is visible.
    */
   setSubsetVisibility(layer: SubsetLayer, visible: boolean): void {
     this.subsetVisibility.set(layer, visible);
@@ -537,29 +540,35 @@ export class MoleculeController {
     if (!indices || !this.atomRenderer) return;
 
     const mesh = this.atomRenderer.mesh;
-    const matrix = new THREE.Matrix4();
     const zeroScale = new THREE.Matrix4().makeScale(0, 0, 0);
+    const matrix = new THREE.Matrix4();
+    const dummy = new THREE.Object3D();
 
     for (const i of indices) {
+      this.atomVisible[i] = visible;
       if (visible) {
+        // Rebuild from atom data — safe even after trajectory updates because
+        // we're touching only scale; position is read from the atom array.
         const atom = this.atoms[i];
         const el = atom.element.toUpperCase();
-        const radius =
+        const baseRadius =
           (ELEMENT_RADII[el] ?? ELEMENT_RADII.DEFAULT ?? 0.4) *
           VISUAL_SCALE_FACTOR;
-        matrix.compose(
-          new THREE.Vector3(atom.x, atom.y, atom.z),
-          new THREE.Quaternion(),
-          new THREE.Vector3(radius, radius, radius),
-        );
-        mesh.setMatrixAt(i, matrix);
+        dummy.position.set(atom.x, atom.y, atom.z);
+        dummy.quaternion.identity();
+        dummy.scale.setScalar(baseRadius * this.currentAtomScale);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
       } else {
         mesh.setMatrixAt(i, zeroScale);
       }
     }
     mesh.instanceMatrix.needsUpdate = true;
 
-    // In cartoon mode, protein visibility controls the cartoon mesh as well.
+    // Sync bond visibility — hide bonds whose either endpoint is now hidden
+    this.bondRenderer.applyAtomVisibilityToBonds(this.atomVisible);
+
+    // Cartoon mode: protein subset visibility drives the cartoon mesh
     if (
       layer === "protein" &&
       this.currentRepresentation === "cartoon" &&
@@ -568,54 +577,29 @@ export class MoleculeController {
       this.cartoonRenderer.mesh.visible = visible;
     }
 
-    // In cartoon mode, when a non-protein component is shown, also make sure
-    // the atom/bond renderers are visible so that component can actually render.
+    // Cartoon mode: toggle atom+bond renderer when non-protein subsets change
     if (
       this.currentRepresentation === "cartoon" &&
-      layer !== "protein" &&
+      !CARTOON_POLYMER_LAYERS.has(layer as any) &&
       !layer.endsWith("_h")
     ) {
-      if (visible) {
-        // Show atoms/bonds for this component even though global cartoon hides them.
-        // We do this by re-evaluating: if any non-protein subset is visible, show renderers.
-        const anyNonProteinVisible = Array.from(
-          this.subsetVisibility.entries(),
-        ).some(
-          ([l, v]) =>
-            v &&
-            l !== "protein" &&
-            !l.endsWith("_h") &&
-            this.subsetIndices.has(l),
-        );
-        if (anyNonProteinVisible) {
-          this.atomRenderer.mesh.visible = true;
-          this.bondRenderer.mesh.visible = true;
-        }
-      } else {
-        const anyNonProteinVisible = Array.from(
-          this.subsetVisibility.entries(),
-        ).some(
-          ([l, v]) =>
-            v &&
-            l !== "protein" &&
-            !l.endsWith("_h") &&
-            this.subsetIndices.has(l),
-        );
-        if (!anyNonProteinVisible) {
-          this.atomRenderer.mesh.visible = false;
-          this.bondRenderer.mesh.visible = false;
-        }
-      }
+      const anyNonPolymerVisible = Array.from(
+        this.subsetVisibility.entries(),
+      ).some(
+        ([l, v]) =>
+          v &&
+          !CARTOON_POLYMER_LAYERS.has(l as any) &&
+          !l.endsWith("_h") &&
+          this.subsetIndices.has(l),
+      );
+      this.atomRenderer.mesh.visible = anyNonPolymerVisible;
+      this.bondRenderer.mesh.visible = anyNonPolymerVisible;
     }
   }
 
-  /**
-   * Called by manual atom/bond visibility toggles from the UI.
-   * Stores the override so mode-switches don't reset it.
-   */
+  /** Global atom/bond toggle — stores as manual override, re-syncs bonds when bonds toggled. */
   setVisibility(type: "atoms" | "bonds", visible: boolean): void {
     if (!this.atomRenderer || !this.bondRenderer) return;
-
     if (type === "atoms") {
       this.manualShowAtoms = visible;
       this.atomRenderer.mesh.visible = visible;
@@ -641,13 +625,11 @@ export class MoleculeController {
   private highlightAtom(index: number): void {
     const mesh = this.atomRenderer.mesh;
     const color = new THREE.Color();
-
     if (this.selectedAtom !== null) {
       const element = this.atoms[this.selectedAtom].element.toUpperCase();
       color.setHex(this.scheme[element] ?? 0xffffff);
       mesh.setColorAt(this.selectedAtom, color);
     }
-
     color.setHex(0xffff00);
     mesh.setColorAt(index, color);
     mesh.instanceColor!.needsUpdate = true;
@@ -656,11 +638,12 @@ export class MoleculeController {
 
   private clearSelection(): void {
     if (this.selectedAtom === null) return;
-
     const mesh = this.atomRenderer.mesh;
     const element = this.atoms[this.selectedAtom].element.toUpperCase();
-    const color = new THREE.Color(this.scheme[element] ?? 0xffffff);
-    mesh.setColorAt(this.selectedAtom, color);
+    mesh.setColorAt(
+      this.selectedAtom,
+      new THREE.Color(this.scheme[element] ?? 0xffffff),
+    );
     mesh.instanceColor!.needsUpdate = true;
     this.selectedAtom = null;
   }
