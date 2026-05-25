@@ -232,10 +232,6 @@ export class UISystem {
       this.moleculeController.setColorScheme(schemeMap[mode] ?? "cpk");
     });
 
-    this.controlsPanel.onVisibilityChange((type, visible) => {
-      this.moleculeController.setVisibility(type, visible);
-    });
-
     this.controlsPanel.onOpacityChange((opacity) => {
       this.moleculeController.setOpacity(opacity);
     });
@@ -243,7 +239,15 @@ export class UISystem {
     this.controlsPanel.onRecenter(() => this.onResetView());
 
     this.controlsPanel.onSubsetVisibilityChange((layer, visible) => {
-      this.moleculeController.setSubsetVisibility(layer as SubsetLayer, visible);
+      this.moleculeController.setSubsetVisible(layer as SubsetLayer, visible);
+    });
+
+    this.controlsPanel.onSubsetAtomsChange((layer, visible) => {
+      this.moleculeController.setSubsetAtomsEnabled(layer as SubsetLayer, visible);
+    });
+
+    this.controlsPanel.onSubsetBondsChange((layer, visible) => {
+      this.moleculeController.setSubsetBondsEnabled(layer as SubsetLayer, visible);
     });
 
     this.controlsPanel.onScreenshot(() => this.takeScreenshot());

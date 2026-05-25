@@ -2,19 +2,39 @@ import * as THREE from "three";
 import type { Atom, Bond } from "../molstar/molstarUtils";
 import { CPK_COLORS } from "../utils/elementProperties";
 
+/**
+ * BondRenderer
+ *
+ * Renders bonds as pairs of half-cylinders (one per atom endpoint) so each half
+ * can be coloured by its atom's element colour.
+ *
+ * Bond visibility is fully independent of atom-sphere visibility. A bond
+ * half-instance is shown when:
+ *   - bondInstanceEnabled[instanceIndex] is true   (bonds sub-toggle + master)
+ *   - the OTHER half's bondInstanceEnabled is also true (no dangling half-bonds)
+ *
+ * Atom sphere visibility (atomSphereVisible[]) is NOT used for bond gating here.
+ * That separation is intentional: the user can hide atom spheres while keeping
+ * bonds visible (bonds-only mode).
+ */
 export class BondRenderer {
   public mesh: THREE.InstancedMesh;
+
+  // validBonds[n] is the nth bond; instances 2n and 2n+1 are its two halves.
   private validBonds: Bond[];
-  // Original (visible) matrix per half-instance - lets us restore bonds after hiding
+
+  // Canonical matrices for each half-instance (position + orientation, scale=halfLength).
+  // Stored so we can restore instances after hiding without recomputing geometry.
   private originalMatrices: THREE.Matrix4[] = [];
 
   constructor(atoms: Atom[], bonds: Bond[]) {
-    this.validBonds = bonds.filter((bond) => atoms[bond.a] && atoms[bond.b]);
-    const instanceCount = this.validBonds.length * 2; // 2 half-cylinders per bond
+    this.validBonds = bonds.filter(
+      (bond) => atoms[bond.a] != null && atoms[bond.b] != null,
+    );
+    const instanceCount = this.validBonds.length * 2;
 
     const geometry = new THREE.CylinderGeometry(0.15, 0.15, 1, 6);
     const material = new THREE.MeshStandardMaterial({ roughness: 0.5 });
-
     this.mesh = new THREE.InstancedMesh(geometry, material, instanceCount);
 
     const dummy = new THREE.Object3D();
@@ -24,79 +44,93 @@ export class BondRenderer {
     const midpoint = new THREE.Vector3();
     const pos = new THREE.Vector3();
 
-    let index = 0;
-
+    let idx = 0;
     for (const bond of this.validBonds) {
       const a = atoms[bond.a];
       const b = atoms[bond.b];
-
       const start = new THREE.Vector3(a.x, a.y, a.z);
       const end = new THREE.Vector3(b.x, b.y, b.z);
 
       dir.subVectors(end, start);
       const length = dir.length();
+
       if (length < 0.001) {
-        // degenerate bond - store zero matrices and skip
-        this.originalMatrices.push(new THREE.Matrix4().makeScale(0, 0, 0));
-        this.originalMatrices.push(new THREE.Matrix4().makeScale(0, 0, 0));
-        index += 2;
+        // Degenerate bond — store zero matrices and skip geometry
+        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+        this.originalMatrices.push(zero.clone(), zero.clone());
+        this.mesh.setMatrixAt(idx, zero);
+        this.mesh.setMatrixAt(idx + 1, zero);
+        idx += 2;
         continue;
       }
 
       midpoint.addVectors(start, end).multiplyScalar(0.5);
-      const quaternion = new THREE.Quaternion().setFromUnitVectors(
+      const q = new THREE.Quaternion().setFromUnitVectors(
         yAxis,
         dir.clone().normalize(),
       );
       const halfLength = length / 2;
 
-      // HALF 1 (A → midpoint)
+      // Half 1: atom A → midpoint
       pos.addVectors(start, midpoint).multiplyScalar(0.5);
       dummy.position.copy(pos);
+      dummy.quaternion.copy(q);
       dummy.scale.set(1, halfLength, 1);
-      dummy.quaternion.copy(quaternion);
       dummy.updateMatrix();
-      this.mesh.setMatrixAt(index, dummy.matrix);
-      color.setHex(CPK_COLORS[a.element.toUpperCase()] ?? 0xffffff);
-      this.mesh.setColorAt(index, color);
+      this.mesh.setMatrixAt(idx, dummy.matrix);
+      this.mesh.setColorAt(
+        idx,
+        color.setHex(CPK_COLORS[a.element.toUpperCase()] ?? 0xffffff),
+      );
       this.originalMatrices.push(dummy.matrix.clone());
-      index++;
+      idx++;
 
-      // HALF 2 (midpoint → B)
+      // Half 2: midpoint → atom B
       pos.addVectors(midpoint, end).multiplyScalar(0.5);
       dummy.position.copy(pos);
+      dummy.quaternion.copy(q);
       dummy.scale.set(1, halfLength, 1);
-      dummy.quaternion.copy(quaternion);
       dummy.updateMatrix();
-      this.mesh.setMatrixAt(index, dummy.matrix);
-      color.setHex(CPK_COLORS[b.element.toUpperCase()] ?? 0xffffff);
-      this.mesh.setColorAt(index, color);
+      this.mesh.setMatrixAt(idx, dummy.matrix);
+      this.mesh.setColorAt(
+        idx,
+        color.setHex(CPK_COLORS[b.element.toUpperCase()] ?? 0xffffff),
+      );
       this.originalMatrices.push(dummy.matrix.clone());
-      index++;
+      idx++;
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
   }
 
-  updateColors(atoms: Atom[], scheme: Record<string, number>) {
+  // ── Colour ──────────────────────────────────────────────────────────────────
+
+  updateColors(atoms: Atom[], scheme: Record<string, number>): void {
     const color = new THREE.Color();
-    let index = 0;
+    let idx = 0;
     for (const bond of this.validBonds) {
       const a = atoms[bond.a];
       const b = atoms[bond.b];
       if (!a || !b) {
-        index += 2;
+        idx += 2;
         continue;
       }
-      color.setHex(scheme[a.element.toUpperCase()] ?? 0x1a977a);
-      this.mesh.setColorAt(index++, color);
-      color.setHex(scheme[b.element.toUpperCase()] ?? 0x1a977a);
-      this.mesh.setColorAt(index++, color);
+      this.mesh.setColorAt(
+        idx++,
+        color.setHex(scheme[a.element.toUpperCase()] ?? 0xffffff),
+      );
+      this.mesh.setColorAt(
+        idx++,
+        color.setHex(scheme[b.element.toUpperCase()] ?? 0xffffff),
+      );
     }
     this.mesh.instanceColor!.needsUpdate = true;
   }
 
+  // ── Trajectory ──────────────────────────────────────────────────────────────
+
+  /** Recomputes bond geometry from a new flat positions array and updates originalMatrices. */
   updatePositions(positions: Float32Array, centroid?: THREE.Vector3): void {
     const dummy = new THREE.Object3D();
     const yAxis = new THREE.Vector3(0, 1, 0);
@@ -105,95 +139,131 @@ export class BondRenderer {
     const pos = new THREE.Vector3();
     const start = new THREE.Vector3();
     const end = new THREE.Vector3();
+    const cx = centroid?.x ?? 0;
+    const cy = centroid?.y ?? 0;
+    const cz = centroid?.z ?? 0;
 
-    let index = 0;
-
+    let idx = 0;
     for (const bond of this.validBonds) {
-      const aIdx = bond.a;
-      const bIdx = bond.b;
-
       start.set(
-        positions[aIdx * 3] - (centroid?.x || 0),
-        positions[aIdx * 3 + 1] - (centroid?.y || 0),
-        positions[aIdx * 3 + 2] - (centroid?.z || 0),
+        positions[bond.a * 3] - cx,
+        positions[bond.a * 3 + 1] - cy,
+        positions[bond.a * 3 + 2] - cz,
       );
       end.set(
-        positions[bIdx * 3] - (centroid?.x || 0),
-        positions[bIdx * 3 + 1] - (centroid?.y || 0),
-        positions[bIdx * 3 + 2] - (centroid?.z || 0),
+        positions[bond.b * 3] - cx,
+        positions[bond.b * 3 + 1] - cy,
+        positions[bond.b * 3 + 2] - cz,
       );
 
       dir.subVectors(end, start);
       const length = dir.length();
       if (length < 0.001) {
-        index += 2;
+        idx += 2;
         continue;
       }
 
       midpoint.addVectors(start, end).multiplyScalar(0.5);
-      const quaternion = new THREE.Quaternion().setFromUnitVectors(
+      const q = new THREE.Quaternion().setFromUnitVectors(
         yAxis,
         dir.clone().normalize(),
       );
       const halfLength = length / 2;
 
-      // HALF 1
       pos.addVectors(start, midpoint).multiplyScalar(0.5);
       dummy.position.copy(pos);
+      dummy.quaternion.copy(q);
       dummy.scale.set(1, halfLength, 1);
-      dummy.quaternion.copy(quaternion);
       dummy.updateMatrix();
-      this.mesh.setMatrixAt(index, dummy.matrix);
-      this.originalMatrices[index] = dummy.matrix.clone();
-      index++;
+      this.mesh.setMatrixAt(idx, dummy.matrix);
+      this.originalMatrices[idx] = dummy.matrix.clone();
+      idx++;
 
-      // HALF 2
       pos.addVectors(midpoint, end).multiplyScalar(0.5);
       dummy.position.copy(pos);
+      dummy.quaternion.copy(q);
       dummy.scale.set(1, halfLength, 1);
-      dummy.quaternion.copy(quaternion);
       dummy.updateMatrix();
-      this.mesh.setMatrixAt(index, dummy.matrix);
-      this.originalMatrices[index] = dummy.matrix.clone();
-      index++;
+      this.mesh.setMatrixAt(idx, dummy.matrix);
+      this.originalMatrices[idx] = dummy.matrix.clone();
+      idx++;
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  // ── Visibility ──────────────────────────────────────────────────────────────
+
   /**
-   * Hides or shows individual bond instances based on atom visibility.
-   * A bond half-instance is hidden when its endpoint atom is hidden.
-   * `atomVisible` is a boolean array indexed by atom index.
+   * Writes enabled/disabled state into bondInstanceEnabled[] for every bond
+   * half-instance whose endpoint atom belongs to layerAtomIndices.
    *
-   * Only iterates over bond instances (O(bonds)), not atoms — cheap enough
-   * to run on every subset toggle.
+   * Half 2n   → endpoint is atom A (bond.a)
+   * Half 2n+1 → endpoint is atom B (bond.b)
+   *
+   * Both halves of a bond must be enabled for the bond to render (enforced in
+   * applyBondInstanceVisibility). This means: if atom A's layer disables its
+   * half, the whole bond disappears even if atom B's layer is enabled — which
+   * is the correct behaviour for cross-layer bonds (e.g. ligand–protein).
+   * If you want cross-layer bonds always visible, enable both endpoint layers.
    */
-  applyAtomVisibilityToBonds(atomVisible: boolean[]): void {
-    const zeroScale = new THREE.Matrix4().makeScale(0, 0, 0);
-    let index = 0;
-
+  setLayerBondEnabled(
+    layerAtomIndices: Set<number>,
+    enabled: boolean,
+    bondInstanceEnabled: boolean[],
+  ): void {
+    let idx = 0;
     for (const bond of this.validBonds) {
-      const aVisible = atomVisible[bond.a] ?? false;
-      const bVisible = atomVisible[bond.b] ?? false;
-
-      // Half 1 belongs to atom A — hide if A is hidden
-      if (aVisible && bVisible) {
-        this.mesh.setMatrixAt(index, this.originalMatrices[index]);
-      } else {
-        this.mesh.setMatrixAt(index, zeroScale);
-      }
-      index++;
-
-      // Half 2 belongs to atom B — hide if B is hidden
-      if (aVisible && bVisible) {
-        this.mesh.setMatrixAt(index, this.originalMatrices[index]);
-      } else {
-        this.mesh.setMatrixAt(index, zeroScale);
-      }
-      index++;
+      if (layerAtomIndices.has(bond.a)) bondInstanceEnabled[idx] = enabled;
+      if (layerAtomIndices.has(bond.b)) bondInstanceEnabled[idx + 1] = enabled;
+      idx += 2;
     }
+  }
 
+  /**
+   * Pushes bondInstanceEnabled[] state to the GPU.
+   *
+   * A bond (both halves) renders when BOTH half-instance flags are true.
+   * This prevents dangling half-bonds when one endpoint's layer is disabled.
+   *
+   * Atom sphere visibility does NOT gate bonds here — bonds are independent
+   * of whether atom spheres are drawn. This enables bonds-only rendering.
+   */
+  applyBondInstanceVisibility(bondInstanceEnabled: boolean[]): void {
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    let idx = 0;
+    for (let b = 0; b < this.validBonds.length; b++) {
+      const half1On = bondInstanceEnabled[idx] ?? true;
+      const half2On = bondInstanceEnabled[idx + 1] ?? true;
+      // Both halves must be enabled — no dangling half-cylinders
+      const bothOn = half1On && half2On;
+      this.mesh.setMatrixAt(idx, bothOn ? this.originalMatrices[idx] : zero);
+      this.mesh.setMatrixAt(
+        idx + 1,
+        bothOn ? this.originalMatrices[idx + 1] : zero,
+      );
+      idx += 2;
+    }
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Legacy method kept for call sites that only have atom visibility.
+   * Treats all bond instances as enabled and only gates on atom-sphere visibility.
+   * Prefer applyBondInstanceVisibility for new code.
+   */
+  applyAtomAndBondVisibility(
+    atomSphereVisible: boolean[],
+    bondInstanceEnabled: boolean[],
+  ): void {
+    // Merge: a half-instance shows only when its own flag is on.
+    // Atom sphere state is intentionally ignored — bond visibility is independent.
+    this.applyBondInstanceVisibility(bondInstanceEnabled);
+  }
+
+  /** @deprecated Use applyBondInstanceVisibility. */
+  applyAtomVisibilityToBonds(_atomVisible: boolean[]): void {
+    // No-op: bond visibility is now fully driven by bondInstanceEnabled[].
+    // Callers should migrate to setLayerBondEnabled + applyBondInstanceVisibility.
   }
 }

@@ -1,37 +1,21 @@
 /**
- * ControlsPanel.ts — right sidebar molecular controls.
+ * ControlsPanel.ts
  *
- * Changes:
- *   a) resetToLoadDefaults() fires ball-stick mode defaults + fires subset callbacks to sync controller
- *   b/c) setSubsetLayers fires subset visibility callbacks immediately so controller matches UI from load
- *       Cartoon defaults: protein/dna/rna ON, everything else OFF
- *   d) applyModeDefaults fires all subset callbacks when switching modes
+ * Right-sidebar molecular controls.
  *
- *   - Default representation: ball-stick
- *   - Mode-dependent default toggle states (spacefill: atoms ON bonds OFF,
- *     ball-stick: both ON, cartoon: both OFF) applied on repr change
- *   - Toggles are never locked — user can override manually at any time
- *   - Expanded component list: protein, dna, rna, ligand, water, ion, lipid,
- *     solvent, other — each with a child hydrogen toggle
- *   - Cartoon mode: component toggles off by default; enabling a non-protein
- *     component manually shows it (wired in MoleculeController)
+ * Component tree per detected layer:
  *
- * Public API:
- *   panel.mount(container)
- *   panel.unmount()
- *   panel.setActiveStructureName(name)
- *   panel.unlockCartoonMode()
- *   panel.activateTrajectoryControls(player)
- *   panel.updateAtomInspector(index, atoms)
- *   panel.clearAtomInspector()
- *   panel.onRepresentationChange(cb)
- *   panel.onColorSchemeChange(cb)
- *   panel.onVisibilityChange(cb)
- *   panel.onOpacityChange(cb)
- *   panel.onRecenter(cb)
- *   panel.onScreenshot(cb)
- *   panel.onShare(cb)
- *   panel.onSubsetVisibilityChange(cb)
+ *   ▼  👁  Protein                ← chevron + master eye + label (header row)
+ *        👁  Atoms                ← indented child eye button
+ *        👁  Bonds
+ *        👁  Hydrogens            ← only when hydrogen layer is present
+ *
+ * Behaviour:
+ *   - Master eye ON  → all child eyes turn ON,  callbacks fire for each child.
+ *   - Master eye OFF → all child eyes turn OFF, callbacks fire for each child.
+ *   - Child eyes are independently togglable after that.
+ *   - On representation change all eyes are reset to mode defaults.
+ *   - Global "Show Atoms / Show Bonds" section removed — redundant with tree.
  */
 
 import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
@@ -42,34 +26,39 @@ import { CARTOON_POLYMER_LAYERS } from "../World/MoleculeController";
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 export type ColorSchemeMode = "cpk" | "elemental" | "custom";
 
-// Default toggle states per representation mode
-const MODE_DEFAULTS: Record<
-  RepresentationMode,
-  { atoms: boolean; bonds: boolean }
-> = {
+// ── Mode defaults ─────────────────────────────────────────────────────────────
+
+interface ModeDefault {
+  atoms: boolean;
+  bonds: boolean;
+}
+const MODE_DEFAULTS: Record<RepresentationMode, ModeDefault> = {
   spacefill: { atoms: true, bonds: false },
   "ball-stick": { atoms: true, bonds: true },
   cartoon: { atoms: false, bonds: false },
 };
 
-const LAYER_LABELS: Record<string, string> = {
+// ── Labels / ordering ─────────────────────────────────────────────────────────
+
+const LAYER_LABELS: Partial<Record<string, string>> = {
   protein: "Protein",
   dna: "DNA",
   rna: "RNA",
   ligand: "Ligand",
+  saccharide: "Saccharide",
+  lipid: "Lipids",
   water: "Water",
   ion: "Ions",
-  lipid: "Lipids",
   solvent: "Solvent",
   other: "Other",
 };
 
-// Preferred display order for base layers
-const LAYER_ORDER = [
+const LAYER_ORDER: string[] = [
   "protein",
   "dna",
   "rna",
   "ligand",
+  "saccharide",
   "lipid",
   "water",
   "ion",
@@ -77,30 +66,79 @@ const LAYER_ORDER = [
   "other",
 ];
 
+// ── SVG icons ─────────────────────────────────────────────────────────────────
+
+const ICON_EYE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"
+  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+  <circle cx="12" cy="12" r="3"/>
+</svg>`;
+
+const ICON_EYE_OFF = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"
+  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8
+           a18.45 18.45 0 0 1 5.06-5.94
+           M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8
+           a18.5 18.5 0 0 1-2.16 3.19
+           m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+  <line x1="1" y1="1" x2="23" y2="23"/>
+</svg>`;
+
+const ICON_CHEVRON_RIGHT = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none"
+  stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="9 18 15 12 9 6"/>
+</svg>`;
+
+const ICON_CHEVRON_DOWN = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none"
+  stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="6 9 12 15 18 9"/>
+</svg>`;
+
+const ICON_CROSSHAIR = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+  stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+  style="flex-shrink:0">
+  <circle cx="12" cy="12" r="10"/>
+  <line x1="22" y1="12" x2="18" y2="12"/>
+  <line x1="6"  y1="12" x2="2"  y2="12"/>
+  <line x1="12" y1="6"  x2="12" y2="2"/>
+  <line x1="12" y1="22" x2="12" y2="18"/>
+</svg>`;
+
+const ICON_CAMERA = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+  stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+  <circle cx="12" cy="13" r="4"/>
+</svg>`;
+
+const ICON_SHARE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+  stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="18" cy="5"  r="3"/>
+  <circle cx="6"  cy="12" r="3"/>
+  <circle cx="18" cy="19" r="3"/>
+  <line x1="8.59"  y1="13.51" x2="15.42" y2="17.49"/>
+  <line x1="15.41" y1="6.51"  x2="8.59"  y2="10.49"/>
+</svg>`;
+
+// ── ControlsPanel ─────────────────────────────────────────────────────────────
+
 export class ControlsPanel {
   private panelElement!: HTMLElement;
   private cartoonUnlocked = false;
-
   private representationMode: RepresentationMode = "ball-stick";
-  private colorSchemeMode: ColorSchemeMode = "cpk";
-  private showAtoms = true;
-  private showBonds = true;
-  private opacity = 100;
 
-  // Callbacks
-  private representationCallbacks: Array<(mode: RepresentationMode) => void> =
-    [];
-  private colorSchemeCallbacks: Array<(mode: ColorSchemeMode) => void> = [];
-  private visibilityCallbacks: Array<
-    (type: "atoms" | "bonds", v: boolean) => void
-  > = [];
-  private opacityCallbacks: Array<(v: number) => void> = [];
-  private recenterCallbacks: Array<() => void> = [];
-  private screenshotCallbacks: Array<() => void> = [];
-  private shareCallbacks: Array<() => void> = [];
-  private subsetVisibilityCallbacks: Array<
-    (layer: SubsetLayer, v: boolean) => void
-  > = [];
+  // Callbacks fired toward MoleculeController via UISystem
+  private representationCbs: Array<(mode: RepresentationMode) => void> = [];
+  private colorSchemeCbs: Array<(mode: ColorSchemeMode) => void> = [];
+  private opacityCbs: Array<(v: number) => void> = [];
+  private recenterCbs: Array<() => void> = [];
+  private screenshotCbs: Array<() => void> = [];
+  private shareCbs: Array<() => void> = [];
+  // Per-subset callbacks — layer is always the exact SubsetLayer (base or _h)
+  private subsetMasterCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
+  private subsetAtomsCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
+  private subsetBondsCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
+
+  // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   mount(container: HTMLElement): void {
     this.panelElement = this.buildPanel();
@@ -110,7 +148,6 @@ export class ControlsPanel {
   unmount(): void {
     this.panelElement?.remove();
   }
-
   collapse(): void {
     this.panelElement?.classList.add("collapsed");
   }
@@ -118,41 +155,36 @@ export class ControlsPanel {
     this.panelElement?.classList.remove("collapsed");
   }
 
-  // -- Public setters -------------------------------------------------------
-
   setActiveStructureName(name: string): void {
-    const subtitle = this.panelElement?.querySelector<HTMLElement>(
+    const el = this.panelElement?.querySelector<HTMLElement>(
       ".mvr-panel-subtitle",
     );
-    if (subtitle)
-      subtitle.textContent = `Active Structure: ${name.toUpperCase()}`;
+    if (el) el.textContent = `Active Structure: ${name.toUpperCase()}`;
   }
 
+  // ── Reset on load ─────────────────────────────────────────────────────────
+
   /**
-   * Called on every molecule load — resets repr select and atom/bond toggles to
-   * ball-stick defaults, fires all callbacks so MoleculeController stays in sync.
+   * Called by UISystem.refreshSubsetToggles() on every new molecule load.
+   * Resets the representation select to ball-stick and fires the representation
+   * callback so MoleculeController syncs, then fires atom/bond visibility defaults.
    */
   resetToLoadDefaults(): void {
     if (!this.panelElement) return;
-    const reprSelect =
+    const sel =
       this.panelElement.querySelector<HTMLSelectElement>("#repr-select")!;
-    reprSelect.value = "ball-stick";
+    sel.value = "ball-stick";
     this.representationMode = "ball-stick";
-    this.applyModeDefaults(
-      "ball-stick",
-      this.panelElement,
-      true /* fireRepresentationCb */,
-    );
+    // Fire repr callback so MoleculeController.setRepresentation is called.
+    this.representationCbs.forEach((cb) => cb("ball-stick"));
   }
 
+  // ── Component tree ────────────────────────────────────────────────────────
+
   /**
-   * Builds per-component subset toggles and immediately fires subset visibility
-   * callbacks so MoleculeController's state matches the UI without requiring
-   * the user to touch any toggle.
-   *
-   * Default checked states:
-   *   ball-stick / spacefill — all components ON
-   *   cartoon               — protein/dna/rna ON, everything else OFF
+   * Builds the collapsible component tree from the detected layers.
+   * Fires initial callbacks for every toggle so MoleculeController state
+   * matches the UI from the moment the molecule is loaded.
    */
   setSubsetLayers(layers: SubsetLayer[]): void {
     const container =
@@ -161,91 +193,254 @@ export class ControlsPanel {
     container.innerHTML = "";
     if (layers.length === 0) return;
 
-    // Separate base layers from hydrogen layers
     const baseLayers = layers.filter((l) => !l.endsWith("_h"));
     const hydrogenLayers = new Set(layers.filter((l) => l.endsWith("_h")));
 
-    const sortedBaseLayers = [...baseLayers].sort(
-      (a, b) =>
-        (LAYER_ORDER.indexOf(a) >= 0 ? LAYER_ORDER.indexOf(a) : 99) -
-        (LAYER_ORDER.indexOf(b) >= 0 ? LAYER_ORDER.indexOf(b) : 99),
-    );
+    const sortedBase = [...baseLayers].sort((a, b) => {
+      const ai = LAYER_ORDER.indexOf(a);
+      const bi = LAYER_ORDER.indexOf(b);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
 
     const isCartoon = this.representationMode === "cartoon";
+    const { atoms: atomsDef, bonds: bondsDef } =
+      MODE_DEFAULTS[this.representationMode];
 
-    for (const baseLayer of sortedBaseLayers) {
-      const defaultChecked = isCartoon
-        ? CARTOON_POLYMER_LAYERS.has(baseLayer as any)
-        : true;
+    for (const baseLayer of sortedBase) {
       const hydrogenLayer = `${baseLayer}_h` as SubsetLayer;
       const hasHydrogens = hydrogenLayers.has(hydrogenLayer);
 
-      // Parent row
-      const parentRow = document.createElement("div");
-      parentRow.className = "mvr-toggle-row";
-      const parentId = `subset-toggle-${baseLayer}`;
-      parentRow.innerHTML = `
-        <span class="mvr-toggle-label">${LAYER_LABELS[baseLayer] ?? baseLayer}</span>
-        <label class="mvr-toggle">
-          <input type="checkbox" id="${parentId}" ${defaultChecked ? "checked" : ""} />
-          <span class="mvr-toggle-track"></span>
-        </label>`;
-      container.appendChild(parentRow);
+      // In cartoon mode: polymer master ON (cartoon mesh shows), non-polymer OFF.
+      const masterDefault = isCartoon
+        ? CARTOON_POLYMER_LAYERS.has(baseLayer as any)
+        : true;
+      // In cartoon mode atoms/bonds always start OFF (cartoon handles polymers;
+      // non-polymer layers need explicit enable).
+      const atomsDefault = isCartoon ? false : atomsDef;
+      const bondsDefault = isCartoon ? false : bondsDef;
+      const hMasterDefault = masterDefault;
 
-      parentRow
-        .querySelector<HTMLInputElement>(`#${parentId}`)!
-        .addEventListener("change", (e) => {
-          const checked = (e.target as HTMLInputElement).checked;
-          this.subsetVisibilityCallbacks.forEach((cb) =>
-            cb(baseLayer as SubsetLayer, checked),
-          );
-        });
-
-      // Fire initial state callback so controller matches the checkbox
-      this.subsetVisibilityCallbacks.forEach((cb) =>
-        cb(baseLayer as SubsetLayer, defaultChecked),
+      container.appendChild(
+        this.buildLayerNode(
+          baseLayer as SubsetLayer,
+          hasHydrogens ? hydrogenLayer : null,
+          masterDefault,
+          atomsDefault,
+          bondsDefault,
+          hMasterDefault,
+        ),
       );
 
-      // Child hydrogen row
+      // Fire initial state so MoleculeController is in sync from load.
+      this.subsetMasterCbs.forEach((cb) =>
+        cb(baseLayer as SubsetLayer, masterDefault),
+      );
+      this.subsetAtomsCbs.forEach((cb) =>
+        cb(baseLayer as SubsetLayer, atomsDefault),
+      );
+      this.subsetBondsCbs.forEach((cb) =>
+        cb(baseLayer as SubsetLayer, bondsDefault),
+      );
       if (hasHydrogens) {
-        const hydrogenRow = document.createElement("div");
-        hydrogenRow.className = "mvr-toggle-row";
-        hydrogenRow.style.cssText = "padding-left: 20px; opacity: 0.8;";
-        const hydrogenId = `subset-toggle-${hydrogenLayer}`;
-        hydrogenRow.innerHTML = `
-          <span class="mvr-toggle-label" style="font-size: var(--text-body-sm); color: var(--on-surface-variant);">
-            ↳ Hydrogens
-          </span>
-          <label class="mvr-toggle">
-            <input type="checkbox" id="${hydrogenId}" ${defaultChecked ? "checked" : ""} />
-            <span class="mvr-toggle-track"></span>
-          </label>`;
-        container.appendChild(hydrogenRow);
-
-        hydrogenRow
-          .querySelector<HTMLInputElement>(`#${hydrogenId}`)!
-          .addEventListener("change", (e) => {
-            const checked = (e.target as HTMLInputElement).checked;
-            this.subsetVisibilityCallbacks.forEach((cb) =>
-              cb(hydrogenLayer, checked),
-            );
-          });
-
-        // Fire initial state callback for hydrogens too
-        this.subsetVisibilityCallbacks.forEach((cb) =>
-          cb(hydrogenLayer, defaultChecked),
-        );
+        this.subsetMasterCbs.forEach((cb) => cb(hydrogenLayer, hMasterDefault));
+        this.subsetAtomsCbs.forEach((cb) => cb(hydrogenLayer, atomsDefault));
+        this.subsetBondsCbs.forEach((cb) => cb(hydrogenLayer, bondsDefault));
       }
     }
 
     const section =
       this.panelElement?.querySelector<HTMLElement>("#subset-section");
-    if (section) section.style.display = layers.length > 0 ? "block" : "none";
+    if (section) section.style.display = "block";
   }
 
-  onSubsetVisibilityChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
-    this.subsetVisibilityCallbacks.push(cb);
+  /**
+   * Builds one tree node: a header row + an initially-collapsed children div.
+   *
+   * Header:  [chevron]  [master-eye]  Label
+   * Children (indented, left-border):
+   *   [eye] Atoms
+   *   [eye] Bonds
+   *   [eye] Hydrogens   ← only when hydrogenLayer != null
+   */
+  private buildLayerNode(
+    baseLayer: SubsetLayer,
+    hydrogenLayer: SubsetLayer | null,
+    masterDefault: boolean,
+    atomsDefault: boolean,
+    bondsDefault: boolean,
+    hMasterDefault: boolean,
+  ): HTMLElement {
+    const label = LAYER_LABELS[baseLayer as string] ?? baseLayer;
+
+    // ── Wrapper ──────────────────────────────────────────────────────────────
+    const wrapper = document.createElement("div");
+    wrapper.className = "mvr-tree-node";
+
+    // ── Header ───────────────────────────────────────────────────────────────
+    const header = document.createElement("div");
+    header.className = "mvr-tree-header";
+    header.innerHTML = `
+      <button class="mvr-tree-chevron js-chevron" aria-expanded="false">${ICON_CHEVRON_RIGHT}</button>
+      <button class="mvr-eye-btn js-master-eye ${masterDefault ? "active" : ""}"
+              data-layer="${baseLayer}"
+              title="Show/hide ${label}">${masterDefault ? ICON_EYE : ICON_EYE_OFF}</button>
+      <span class="mvr-tree-label">${label}</span>`;
+    wrapper.appendChild(header);
+
+    // ── Children ─────────────────────────────────────────────────────────────
+    const children = document.createElement("div");
+    children.className = "mvr-tree-children";
+
+    const childDefs: Array<{
+      label: string;
+      layer: SubsetLayer;
+      type: "atoms" | "bonds" | "master";
+      active: boolean;
+    }> = [
+      { label: "Atoms", layer: baseLayer, type: "atoms", active: atomsDefault },
+      { label: "Bonds", layer: baseLayer, type: "bonds", active: bondsDefault },
+      ...(hydrogenLayer
+        ? [
+            {
+              label: "Hydrogens",
+              layer: hydrogenLayer,
+              type: "master" as const,
+              active: hMasterDefault,
+            },
+          ]
+        : []),
+    ];
+
+    for (const def of childDefs) {
+      const row = document.createElement("div");
+      row.className = "mvr-tree-child-row";
+      row.innerHTML = `
+        <button class="mvr-eye-btn js-child-eye ${def.active ? "active" : ""}"
+                data-layer="${def.layer}"
+                data-type="${def.type}"
+                title="${def.label}">${def.active ? ICON_EYE : ICON_EYE_OFF}</button>
+        <span class="mvr-tree-child-label">${def.label}</span>`;
+      children.appendChild(row);
+    }
+
+    wrapper.appendChild(children);
+
+    // ── Events ───────────────────────────────────────────────────────────────
+
+    // Chevron: expand / collapse children
+    header
+      .querySelector<HTMLButtonElement>(".js-chevron")!
+      .addEventListener("click", () => {
+        const expanded = children.classList.toggle("expanded");
+        const chevron = header.querySelector<HTMLButtonElement>(".js-chevron")!;
+        chevron.setAttribute("aria-expanded", String(expanded));
+        chevron.innerHTML = expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT;
+      });
+
+    // Master eye: toggle all children to same state
+    header
+      .querySelector<HTMLButtonElement>(".js-master-eye")!
+      .addEventListener("click", () => {
+        const btn = header.querySelector<HTMLButtonElement>(".js-master-eye")!;
+        const nowOn = !btn.classList.contains("active");
+        this.setEyeActive(btn, nowOn);
+
+        // Cascade: set all child eyes to the same state
+        children
+          .querySelectorAll<HTMLButtonElement>(".js-child-eye")
+          .forEach((childBtn) => {
+            this.setEyeActive(childBtn, nowOn);
+            this.fireChildCallback(childBtn, nowOn);
+          });
+
+        // Fire master callback
+        this.subsetMasterCbs.forEach((cb) => cb(baseLayer, nowOn));
+      });
+
+    // Individual child eyes
+    children.addEventListener("click", (e) => {
+      const btn = (e.target as Element).closest<HTMLButtonElement>(
+        ".js-child-eye",
+      );
+      if (!btn) return;
+      const nowOn = !btn.classList.contains("active");
+      this.setEyeActive(btn, nowOn);
+      this.fireChildCallback(btn, nowOn);
+    });
+
+    return wrapper;
   }
+
+  /** Fires the correct callback based on data-type. */
+  private fireChildCallback(btn: HTMLButtonElement, value: boolean): void {
+    const layer = btn.dataset.layer as SubsetLayer;
+    const type = btn.dataset.type as "atoms" | "bonds" | "master";
+    if (type === "atoms") this.subsetAtomsCbs.forEach((cb) => cb(layer, value));
+    else if (type === "bonds")
+      this.subsetBondsCbs.forEach((cb) => cb(layer, value));
+    else if (type === "master")
+      this.subsetMasterCbs.forEach((cb) => cb(layer, value));
+  }
+
+  private setEyeActive(btn: HTMLButtonElement, active: boolean): void {
+    btn.classList.toggle("active", active);
+    btn.innerHTML = active ? ICON_EYE : ICON_EYE_OFF;
+  }
+
+  // ── Mode change ───────────────────────────────────────────────────────────
+
+  /**
+   * Resets all tree eye buttons to mode-appropriate defaults and fires all
+   * callbacks so MoleculeController stays in sync.
+   * Called on representation select change.
+   */
+  private applyModeDefaults(mode: RepresentationMode): void {
+    this.representationMode = mode;
+    const isCartoon = mode === "cartoon";
+    const { atoms: atomsDef, bonds: bondsDef } = MODE_DEFAULTS[mode];
+
+    const container =
+      this.panelElement?.querySelector<HTMLElement>("#subset-toggles");
+    if (!container) return;
+
+    // Reset each tree node
+    container
+      .querySelectorAll<HTMLElement>(".mvr-tree-node")
+      .forEach((node) => {
+        const masterBtn =
+          node.querySelector<HTMLButtonElement>(".js-master-eye")!;
+        const baseLayer = masterBtn.dataset.layer as SubsetLayer;
+        const isPolymer = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
+        const masterOn = isCartoon ? isPolymer : true;
+        const atomsOn = isCartoon ? false : atomsDef;
+        const bondsOn = isCartoon ? false : bondsDef;
+
+        this.setEyeActive(masterBtn, masterOn);
+        this.subsetMasterCbs.forEach((cb) => cb(baseLayer, masterOn));
+
+        node
+          .querySelectorAll<HTMLButtonElement>(".js-child-eye")
+          .forEach((childBtn) => {
+            const type = childBtn.dataset.type as "atoms" | "bonds" | "master";
+            const layer = childBtn.dataset.layer as SubsetLayer;
+            let newOn: boolean;
+            if (type === "master") {
+              // Hydrogen layer — follows its parent master
+              newOn = masterOn;
+              this.subsetMasterCbs.forEach((cb) => cb(layer, newOn));
+            } else if (type === "atoms") {
+              newOn = atomsOn;
+              this.subsetAtomsCbs.forEach((cb) => cb(layer, newOn));
+            } else {
+              newOn = bondsOn;
+              this.subsetBondsCbs.forEach((cb) => cb(layer, newOn));
+            }
+            this.setEyeActive(childBtn, newOn);
+          });
+      });
+  }
+
+  // ── Cartoon unlock ────────────────────────────────────────────────────────
 
   unlockCartoonMode(): void {
     if (this.cartoonUnlocked) return;
@@ -259,96 +454,101 @@ export class ControlsPanel {
     reprSelect.appendChild(cartoonOption);
   }
 
+  // ── Trajectory controls ───────────────────────────────────────────────────
+
   activateTrajectoryControls(player: TrajectoryPlayer): void {
-    const trajectorySection = this.panelElement?.querySelector<HTMLElement>(
+    const section = this.panelElement?.querySelector<HTMLElement>(
       "#trajectory-section",
     );
-    if (!trajectorySection) return;
+    if (!section) return;
+    section.style.display = "flex";
 
-    trajectorySection.style.display = "flex";
+    section
+      .querySelector<HTMLButtonElement>(".js-traj-play")!
+      .addEventListener("click", () => player.play());
+    section
+      .querySelector<HTMLButtonElement>(".js-traj-pause")!
+      .addEventListener("click", () => player.pause());
+    section
+      .querySelector<HTMLButtonElement>(".js-traj-stop")!
+      .addEventListener("click", () => player.stop());
 
-    const playBtn =
-      trajectorySection.querySelector<HTMLButtonElement>(".js-traj-play")!;
-    const pauseBtn =
-      trajectorySection.querySelector<HTMLButtonElement>(".js-traj-pause")!;
-    const stopBtn =
-      trajectorySection.querySelector<HTMLButtonElement>(".js-traj-stop")!;
     const speedSlider =
-      trajectorySection.querySelector<HTMLInputElement>(".js-traj-speed")!;
+      section.querySelector<HTMLInputElement>(".js-traj-speed")!;
     const frameSlider =
-      trajectorySection.querySelector<HTMLInputElement>(".js-traj-frame")!;
-    const frameVal =
-      trajectorySection.querySelector<HTMLElement>(".js-traj-frame-val")!;
-    const speedVal =
-      trajectorySection.querySelector<HTMLElement>(".js-traj-speed-val")!;
+      section.querySelector<HTMLInputElement>(".js-traj-frame")!;
+    const speedVal = section.querySelector<HTMLElement>(".js-traj-speed-val")!;
+    const frameVal = section.querySelector<HTMLElement>(".js-traj-frame-val")!;
 
     frameSlider.max = String(player.getFrameCount() - 1);
-
-    playBtn.addEventListener("click", () => player.play());
-    pauseBtn.addEventListener("click", () => player.pause());
-    stopBtn.addEventListener("click", () => player.stop());
-
     speedSlider.addEventListener("input", () => {
       const v = parseFloat(speedSlider.value);
       speedVal.textContent = `${v.toFixed(1)}×`;
       player.setSpeed(v);
     });
-
     frameSlider.addEventListener("input", () => {
-      const v = parseInt(frameSlider.value);
+      const v = parseInt(frameSlider.value, 10);
       frameVal.textContent = String(v);
       player.setFrame(v);
     });
   }
 
+  // ── Atom inspector ────────────────────────────────────────────────────────
+
   updateAtomInspector(index: number, atoms: Atom[]): void {
     const atom = atoms[index];
     if (!atom) return;
+    const el = this.panelElement?.querySelector<HTMLElement>("#atom-inspector");
+    if (!el) return;
 
-    const inspector =
-      this.panelElement?.querySelector<HTMLElement>("#atom-inspector");
-    if (!inspector) return;
+    const rows: Array<[string, string, boolean?]> = [
+      ["Atom", atom.atomName ?? "", false],
+      ["Residue", `${atom.residueName ?? ""} ${atom.residueSeq ?? ""}`, true],
+      ["Chain", atom.chainId ?? "", false],
+      ...(atom.bFactor != null && isFinite(atom.bFactor)
+        ? [
+            ["B-factor", atom.bFactor.toFixed(2), false] as [
+              string,
+              string,
+              boolean,
+            ],
+          ]
+        : []),
+      ...(atom.occupancy != null && isFinite(atom.occupancy)
+        ? [
+            ["Occupancy", atom.occupancy.toFixed(2), false] as [
+              string,
+              string,
+              boolean,
+            ],
+          ]
+        : []),
+    ].filter(([, v]) => v !== "");
 
-    const rows: Array<{ label: string; value: string; highlight?: boolean }> =
-      [];
-    if (atom.atomName) rows.push({ label: "Atom", value: atom.atomName });
-    if (atom.residueName)
-      rows.push({
-        label: "Residue",
-        value: `${atom.residueName} ${atom.residueSeq}`,
-        highlight: true,
-      });
-    if (atom.chainId) rows.push({ label: "Chain", value: atom.chainId });
-    if (atom.bFactor != null && isFinite(atom.bFactor))
-      rows.push({ label: "B-factor", value: atom.bFactor.toFixed(2) });
-    if (atom.occupancy != null && isFinite(atom.occupancy))
-      rows.push({ label: "Occupancy", value: atom.occupancy.toFixed(2) });
-
-    const rowsHTML = rows
-      .map(
-        (r) => `
-      <tr>
-        <td style="color:var(--on-surface-variant);padding:4px 0;white-space:nowrap;">${r.label}</td>
-        <td style="text-align:right;font-family:var(--font-mono);font-size:13px;color:${r.highlight ? "var(--secondary)" : "var(--on-surface)"};">
-          ${r.value}
-        </td>
-      </tr>
-    `,
-      )
-      .join("");
-
-    inspector.innerHTML = `
+    el.innerHTML = `
       <div class="mvr-atom-chip">${atom.element ?? "?"}</div>
       <div class="mvr-atom-index">index ${index}</div>
-      <table class="mvr-atom-table">${rowsHTML}</table>`;
-    inspector.style.display = "block";
+      <table class="mvr-atom-table">
+        ${rows
+          .map(
+            ([label, value, hi]) => `
+          <tr>
+            <td style="color:var(--on-surface-variant);padding:4px 0;white-space:nowrap;">${label}</td>
+            <td style="text-align:right;font-family:var(--font-mono);font-size:13px;
+                       color:${hi ? "var(--secondary)" : "var(--on-surface)"};">${value}</td>
+          </tr>`,
+          )
+          .join("")}
+      </table>`;
+    el.style.display = "block";
   }
 
   clearAtomInspector(): void {
-    const inspector =
-      this.panelElement?.querySelector<HTMLElement>("#atom-inspector");
-    if (inspector) inspector.style.display = "none";
+    const el = this.panelElement?.querySelector<HTMLElement>("#atom-inspector");
+    if (el) el.style.display = "none";
   }
+
+  // ── Scene tree ────────────────────────────────────────────────────────────
 
   addSceneTreeSection(
     molecules: Array<{
@@ -357,28 +557,31 @@ export class ControlsPanel {
       type: "protein" | "ligand" | "solvent";
     }>,
   ): void {
-    const existingSection = this.panelElement?.querySelector(
-      "#scene-tree-section",
-    );
-    if (existingSection) existingSection.remove();
-
+    this.panelElement?.querySelector("#scene-tree-section")?.remove();
     const section = document.createElement("div");
     section.id = "scene-tree-section";
+    const COLORS: Record<string, string> = {
+      protein: "var(--primary-container)",
+      ligand: "var(--secondary)",
+      solvent: "var(--outline)",
+    };
     section.innerHTML = `
       <div>
         <p class="mvr-section-label">Scene</p>
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${molecules
             .map(
-              (mol) => `
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px var(--space-sm);background:var(--surface-container);border-radius:var(--radius-md);border:1px solid var(--outline-variant);">
+              (m) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;
+                        padding:8px var(--space-sm);background:var(--surface-container);
+                        border-radius:var(--radius-md);border:1px solid var(--outline-variant);">
               <div style="display:flex;align-items:center;gap:8px;">
-                <span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${MOLECULE_TYPE_COLORS[mol.type]};"></span>
-                <span style="font-size:var(--text-body-sm);color:var(--on-surface);">${mol.name}</span>
-                <span style="font-family:var(--font-mono);font-size:9px;color:var(--outline);letter-spacing:0.06em;text-transform:uppercase;">${mol.type}</span>
+                <span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${COLORS[m.type]};"></span>
+                <span style="font-size:var(--text-body-sm);color:var(--on-surface);">${m.name}</span>
+                <span style="font-family:var(--font-mono);font-size:9px;color:var(--outline);text-transform:uppercase;">${m.type}</span>
               </div>
               <label class="mvr-toggle" style="margin:0;">
-                <input type="checkbox" checked data-molecule-id="${mol.id}" class="js-scene-tree-toggle" />
+                <input type="checkbox" checked data-molecule-id="${m.id}" class="js-scene-tree-toggle"/>
                 <span class="mvr-toggle-track"></span>
               </label>
             </div>`,
@@ -390,43 +593,96 @@ export class ControlsPanel {
     this.panelElement.insertBefore(section, this.panelElement.firstChild);
   }
 
-  // -- Event registration ---------------------------------------------------
+  // ── Callback registration ─────────────────────────────────────────────────
 
   onRepresentationChange(cb: (mode: RepresentationMode) => void): void {
-    this.representationCallbacks.push(cb);
+    this.representationCbs.push(cb);
   }
   onColorSchemeChange(cb: (mode: ColorSchemeMode) => void): void {
-    this.colorSchemeCallbacks.push(cb);
-  }
-  onVisibilityChange(cb: (type: "atoms" | "bonds", v: boolean) => void): void {
-    this.visibilityCallbacks.push(cb);
+    this.colorSchemeCbs.push(cb);
   }
   onOpacityChange(cb: (v: number) => void): void {
-    this.opacityCallbacks.push(cb);
+    this.opacityCbs.push(cb);
   }
   onRecenter(cb: () => void): void {
-    this.recenterCallbacks.push(cb);
+    this.recenterCbs.push(cb);
   }
   onScreenshot(cb: () => void): void {
-    this.screenshotCallbacks.push(cb);
+    this.screenshotCbs.push(cb);
   }
   onShare(cb: () => void): void {
-    this.shareCallbacks.push(cb);
+    this.shareCbs.push(cb);
+  }
+  onSubsetVisibilityChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
+    this.subsetMasterCbs.push(cb);
+  }
+  onSubsetAtomsChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
+    this.subsetAtomsCbs.push(cb);
+  }
+  onSubsetBondsChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
+    this.subsetBondsCbs.push(cb);
   }
 
-  // -- DOM ------------------------------------------------------------------
+  // ── DOM construction ──────────────────────────────────────────────────────
 
   private buildPanel(): HTMLElement {
     const panel = document.createElement("div");
     panel.className = "mvr-panel mvr-panel-right";
 
     panel.innerHTML = `
+      <style>
+        /* ── Component tree styles ───────────────────────────────────────── */
+        .mvr-tree-node         { display:flex; flex-direction:column; }
+        .mvr-tree-header       { display:flex; align-items:center; gap:4px; padding:3px 0; }
+        .mvr-tree-children     {
+          display:none; flex-direction:column; gap:2px;
+          margin-left:18px;
+          padding-left:10px;
+          border-left:1px solid var(--outline-variant);
+          margin-top:2px;
+          padding-bottom:2px;
+        }
+        .mvr-tree-children.expanded { display:flex; }
+        .mvr-tree-child-row    { display:flex; align-items:center; gap:6px; padding:2px 0; }
+        .mvr-tree-label        {
+          font-size:var(--text-body-sm, 13px);
+          font-weight:500;
+          color:var(--on-surface);
+          user-select:none;
+          flex:1;
+        }
+        .mvr-tree-child-label  {
+          font-size:12px;
+          color:var(--on-surface-variant);
+          user-select:none;
+        }
+        .mvr-tree-chevron {
+          background:none; border:none; cursor:pointer;
+          color:var(--on-surface-variant);
+          padding:2px; border-radius:4px;
+          display:flex; align-items:center; justify-content:center;
+          width:18px; height:18px; flex-shrink:0;
+          transition:color 0.12s;
+        }
+        .mvr-tree-chevron:hover { color:var(--on-surface); }
+        .mvr-eye-btn {
+          background:none; border:none; cursor:pointer;
+          color:var(--outline);
+          padding:3px; border-radius:4px;
+          display:flex; align-items:center; justify-content:center;
+          width:22px; height:22px; flex-shrink:0;
+          transition:color 0.12s, background 0.12s;
+        }
+        .mvr-eye-btn:hover          { color:var(--on-surface); background:var(--surface-container); }
+        .mvr-eye-btn.active         { color:var(--primary, #6ea3d4); }
+        .mvr-eye-btn.active:hover   { color:var(--on-surface); }
+      </style>
+
       <!-- Header -->
       <div>
         <h2 class="mvr-panel-title">Molecular Controls</h2>
         <p class="mvr-panel-subtitle">Active Structure: —</p>
       </div>
-
       <div class="mvr-divider"></div>
 
       <!-- Representation -->
@@ -450,48 +706,27 @@ export class ControlsPanel {
 
       <div class="mvr-divider"></div>
 
-      <!-- Visibility toggles - defaults match ball-stick: both ON -->
-      <div>
-        <p class="mvr-section-label">Visibility</p>
-        <div style="display:flex;flex-direction:column;gap:var(--space-xs);">
-          <div class="mvr-toggle-row">
-            <span class="mvr-toggle-label">Show Atoms</span>
-            <label class="mvr-toggle">
-              <input type="checkbox" id="toggle-atoms" checked />
-              <span class="mvr-toggle-track"></span>
-            </label>
-          </div>
-          <div class="mvr-toggle-row">
-            <span class="mvr-toggle-label">Show Bonds</span>
-            <label class="mvr-toggle">
-              <input type="checkbox" id="toggle-bonds" checked />
-              <span class="mvr-toggle-track"></span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <!-- Per-component visibility (populated dynamically after molecule load) -->
+      <!-- Per-component tree (hidden until molecule loaded) -->
       <div id="subset-section" style="display:none;">
-        <p class="mvr-section-label" style="margin-top:var(--space-sm);">By Component</p>
-        <div id="subset-toggles" style="display:flex;flex-direction:column;gap:var(--space-xs);"></div>
+        <p class="mvr-section-label">By Component</p>
+        <div id="subset-toggles" style="display:flex;flex-direction:column;gap:6px;"></div>
       </div>
 
-      <!-- Opacity slider -->
+      <!-- Opacity -->
       <div class="mvr-slider-wrap">
         <div class="mvr-slider-header">
           <span class="mvr-section-label" style="margin:0;">Opacity</span>
           <span class="mvr-slider-value js-opacity-val">100%</span>
         </div>
-        <input type="range" class="mvr-slider js-opacity-slider" min="0" max="100" value="100" />
+        <input type="range" class="mvr-slider js-opacity-slider" min="0" max="100" value="100"/>
       </div>
 
       <div class="mvr-divider"></div>
 
-      <!-- Atom inspector (hidden until atom picked) -->
+      <!-- Atom inspector -->
       <div class="mvr-atom-inspector" id="atom-inspector" style="display:none;"></div>
 
-      <!-- Trajectory controls (hidden until trajectory loaded) -->
+      <!-- Trajectory controls -->
       <div id="trajectory-section" style="display:none;flex-direction:column;gap:var(--space-md);">
         <div class="mvr-divider"></div>
         <div>
@@ -506,14 +741,14 @@ export class ControlsPanel {
               <span class="mvr-section-label" style="margin:0;">Frame</span>
               <span class="mvr-slider-value js-traj-frame-val">0</span>
             </div>
-            <input type="range" class="mvr-slider js-traj-frame" min="0" max="100" value="0" />
+            <input type="range" class="mvr-slider js-traj-frame" min="0" max="100" value="0"/>
           </div>
           <div class="mvr-slider-wrap">
             <div class="mvr-slider-header">
               <span class="mvr-section-label" style="margin:0;">Speed</span>
               <span class="mvr-slider-value js-traj-speed-val">1.0×</span>
             </div>
-            <input type="range" class="mvr-slider js-traj-speed" min="0.1" max="5" step="0.1" value="1" />
+            <input type="range" class="mvr-slider js-traj-speed" min="0.1" max="5" step="0.1" value="1"/>
           </div>
         </div>
       </div>
@@ -528,155 +763,48 @@ export class ControlsPanel {
           <button class="mvr-btn-ghost js-share-btn"      title="Share">${ICON_SHARE}</button>
         </div>
       </div>`;
-    this.wireControlEvents(panel);
+
+    this.wireEvents(panel);
     return panel;
   }
 
-  private wireControlEvents(panel: HTMLElement): void {
-    // Representation — also updates atom/bond toggle defaults when mode changes
+  private wireEvents(panel: HTMLElement): void {
     panel
       .querySelector<HTMLSelectElement>("#repr-select")!
       .addEventListener("change", (e) => {
         const mode = (e.target as HTMLSelectElement)
           .value as RepresentationMode;
-        this.representationMode = mode;
-        this.applyModeDefaults(mode, panel, true);
+        this.representationCbs.forEach((cb) => cb(mode));
+        this.applyModeDefaults(mode);
       });
 
-    // Color scheme
     panel
       .querySelector<HTMLSelectElement>("#color-select")!
       .addEventListener("change", (e) => {
-        const mode = (e.target as HTMLSelectElement).value as ColorSchemeMode;
-        this.colorSchemeMode = mode;
-        this.colorSchemeCallbacks.forEach((cb) => cb(mode));
+        this.colorSchemeCbs.forEach((cb) =>
+          cb((e.target as HTMLSelectElement).value as ColorSchemeMode),
+        );
       });
 
-    // Visibility toggles — manual overrides, never locked
-    panel
-      .querySelector<HTMLInputElement>("#toggle-atoms")!
-      .addEventListener("change", (e) => {
-        const checked = (e.target as HTMLInputElement).checked;
-        this.showAtoms = checked;
-        this.visibilityCallbacks.forEach((cb) => cb("atoms", checked));
-      });
-
-    panel
-      .querySelector<HTMLInputElement>("#toggle-bonds")!
-      .addEventListener("change", (e) => {
-        const checked = (e.target as HTMLInputElement).checked;
-        this.showBonds = checked;
-        this.visibilityCallbacks.forEach((cb) => cb("bonds", checked));
-      });
-
-    // Opacity
     const opacitySlider =
       panel.querySelector<HTMLInputElement>(".js-opacity-slider")!;
     const opacityVal = panel.querySelector<HTMLElement>(".js-opacity-val")!;
     opacitySlider.addEventListener("input", () => {
-      const v = parseInt(opacitySlider.value);
-      this.opacity = v;
+      const v = parseInt(opacitySlider.value, 10);
       opacityVal.textContent = `${v}%`;
-      this.opacityCallbacks.forEach((cb) => cb(v / 100));
+      this.opacityCbs.forEach((cb) => cb(v / 100));
     });
 
-    // Action buttons
     panel
       .querySelector(".js-recenter-btn")!
-      .addEventListener("click", () =>
-        this.recenterCallbacks.forEach((cb) => cb()),
-      );
+      .addEventListener("click", () => this.recenterCbs.forEach((cb) => cb()));
     panel
       .querySelector(".js-screenshot-btn")!
       .addEventListener("click", () =>
-        this.screenshotCallbacks.forEach((cb) => cb()),
+        this.screenshotCbs.forEach((cb) => cb()),
       );
     panel
       .querySelector(".js-share-btn")!
-      .addEventListener("click", () =>
-        this.shareCallbacks.forEach((cb) => cb()),
-      );
-
-    // Scene tree delegated toggle
-    panel.addEventListener("change", (e) => {
-      const target = e.target as HTMLInputElement;
-      if (!target.classList.contains("js-scene-tree-toggle")) return;
-      panel.dispatchEvent(
-        new CustomEvent("scene-tree-toggle", {
-          bubbles: true,
-          detail: {
-            moleculeId: target.dataset.moleculeId!,
-            visible: target.checked,
-          },
-        }),
-      );
-    });
-  }
-
-  /**
-   * Applies atom/bond toggle defaults for a given mode and fires all callbacks.
-   * Also resets all component subset checkboxes to their mode-appropriate defaults
-   * and fires subset callbacks for each, keeping controller in sync.
-   *
-   * fireRepresentationCb: pass true when mode changed (not just on load reset).
-   */
-  private applyModeDefaults(
-    mode: RepresentationMode,
-    panel: HTMLElement,
-    fireRepresentationCb = false,
-  ): void {
-    const defaults = MODE_DEFAULTS[mode];
-
-    const atomsToggle = panel.querySelector<HTMLInputElement>("#toggle-atoms")!;
-    const bondsToggle = panel.querySelector<HTMLInputElement>("#toggle-bonds")!;
-    atomsToggle.checked = defaults.atoms;
-    bondsToggle.checked = defaults.bonds;
-    this.showAtoms = defaults.atoms;
-    this.showBonds = defaults.bonds;
-
-    if (fireRepresentationCb) {
-      this.representationCallbacks.forEach((cb) => cb(mode));
-    }
-    this.visibilityCallbacks.forEach((cb) => cb("atoms", defaults.atoms));
-    this.visibilityCallbacks.forEach((cb) => cb("bonds", defaults.bonds));
-
-    // Reset all component toggles to mode-appropriate defaults and fire callbacks
-    const subsetContainer = panel.querySelector<HTMLElement>("#subset-toggles");
-    if (!subsetContainer) return;
-
-    subsetContainer
-      .querySelectorAll<HTMLInputElement>("input[type=checkbox]")
-      .forEach((input) => {
-        const layer = input.id.replace("subset-toggle-", "") as SubsetLayer;
-        const isHydrogenLayer = layer.endsWith("_h");
-        const baseLayer = isHydrogenLayer
-          ? (layer.slice(0, -2) as SubsetLayer)
-          : layer;
-
-        let newChecked: boolean;
-        if (mode === "cartoon") {
-          // Polymer layers ON, everything else OFF
-          newChecked = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
-        } else {
-          newChecked = true;
-        }
-
-        if (input.checked !== newChecked) {
-          input.checked = newChecked;
-          this.subsetVisibilityCallbacks.forEach((cb) => cb(layer, newChecked));
-        }
-      });
+      .addEventListener("click", () => this.shareCbs.forEach((cb) => cb()));
   }
 }
-
-// -- Constants ----------------------------------------------------------------
-
-const MOLECULE_TYPE_COLORS: Record<string, string> = {
-  protein: "var(--primary-container)",
-  ligand: "var(--secondary)",
-  solvent: "var(--outline)",
-};
-
-const ICON_CROSSHAIR = `<svg viewBox="0 0 24 24" width="16" height="16" style="stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>`;
-const ICON_CAMERA = `<svg viewBox="0 0 24 24" width="16" height="16" style="stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
-const ICON_SHARE = `<svg viewBox="0 0 24 24" width="16" height="16" style="stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
