@@ -5,7 +5,7 @@ import * as THREE from "three";
 
 export type TrajectoryFrame = {
   frameIndex: number;
-  coordinates: Float32Array; // x,y,z interleaved
+  coordinates: Float32Array; // x, y, z interleaved, one triple per atom
 };
 
 export class TrajectoryPlayer {
@@ -20,16 +20,53 @@ export class TrajectoryPlayer {
   private cartoonRenderer: CartoonRenderer | null;
   private centroid: THREE.Vector3;
 
+  /**
+   * Per-atom visibility flags — a reference to MoleculeController.atomSphereVisible[].
+   * The trajectory player MUST NOT change these; it only reads them to decide whether
+   * to update a given atom instance's position without restoring its scale.
+   *
+   * Set via syncAtomVisible() before the first frame is played.
+   */
+  private atomVisible: boolean[] = [];
+
+  /**
+   * Per-atom base radii — a reference to AtomRenderer.baseRadii (exposed via getter).
+   * Used to restore the correct radius when writing a new position for a visible atom.
+   */
+  private baseRadii: Float32Array = new Float32Array(0);
+
+  /** Current mode scale (0.4 for ball-stick/cartoon, 1.0 for spacefill). */
+  private modeScale = 0.4;
+
   constructor(
     atomRenderer: AtomRenderer,
     bondRenderer: BondRenderer,
     cartoonRenderer: CartoonRenderer | null,
-    centroid: THREE.Vector3
+    centroid: THREE.Vector3,
   ) {
     this.atomRenderer = atomRenderer;
     this.bondRenderer = bondRenderer;
     this.cartoonRenderer = cartoonRenderer;
     this.centroid = centroid;
+  }
+
+  /**
+   * Must be called by MoleculeController after constructing the player and
+   * whenever visibility state changes, so position updates stay in sync.
+   */
+  syncAtomVisible(
+    atomVisible: boolean[],
+    baseRadii: Float32Array,
+    modeScale: number,
+  ): void {
+    this.atomVisible = atomVisible;
+    this.baseRadii = baseRadii;
+    this.modeScale = modeScale;
+  }
+
+  /** Called by MoleculeController when the representation scale changes. */
+  setModeScale(modeScale: number): void {
+    this.modeScale = modeScale;
   }
 
   loadFrames(frames: TrajectoryFrame[]): void {
@@ -41,7 +78,6 @@ export class TrajectoryPlayer {
   getFrameCount(): number {
     return this.frames.length;
   }
-
   getCurrentFrame(): number {
     return this.currentFrameIndex;
   }
@@ -56,11 +92,9 @@ export class TrajectoryPlayer {
     this.isPlaying = true;
     this.lastUpdateTime = performance.now();
   }
-
   pause(): void {
     this.isPlaying = false;
   }
-
   stop(): void {
     this.isPlaying = false;
     this.setFrame(0);
@@ -72,53 +106,62 @@ export class TrajectoryPlayer {
 
   tick(): void {
     if (!this.isPlaying || this.frames.length === 0) return;
-
     const now = performance.now();
-    const deltaTime = (now - this.lastUpdateTime) / 1000; // seconds
+    const deltaTime = (now - this.lastUpdateTime) / 1000;
     this.lastUpdateTime = now;
 
-    // Advance frame based on playback speed
     this.currentFrameIndex += this.playbackSpeed * deltaTime * 30; // ~30 fps target
-
-    // Loop back to start
-    if (this.currentFrameIndex >= this.frames.length) {
+    if (this.currentFrameIndex >= this.frames.length)
       this.currentFrameIndex = 0;
-    }
 
     this.updateMeshPositions();
   }
 
   private updateMeshPositions(): void {
-    const frameIndex = Math.floor(this.currentFrameIndex);
-    const frame = this.frames[frameIndex];
+    const frame = this.frames[Math.floor(this.currentFrameIndex)];
     if (!frame) return;
 
     const positions = frame.coordinates;
     const dummy = new THREE.Object3D();
+    const mesh = this.atomRenderer.mesh;
 
-    // Update atom positions
-    for (let i = 0; i < this.atomRenderer.mesh.count; i++) {
-      this.atomRenderer.mesh.getMatrixAt(i, dummy.matrix);
-      dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
-
-      // Set new position (centered)
-      dummy.position.set(
-        positions[i * 3],
-        positions[i * 3 + 1],
-        positions[i * 3 + 2]
-      );
-
-      dummy.updateMatrix();
-      this.atomRenderer.mesh.setMatrixAt(i, dummy.matrix);
+    for (let i = 0; i < mesh.count; i++) {
+      if (!this.atomVisible[i]) {
+        // Atom is hidden — write a zero-scale matrix at the new position so the
+        // instance stays hidden but its stored position is current (avoids stale
+        // positions if the atom is later shown mid-trajectory).
+        dummy.position.set(
+          positions[i * 3],
+          positions[i * 3 + 1],
+          positions[i * 3 + 2],
+        );
+        dummy.quaternion.identity();
+        dummy.scale.setScalar(0);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      } else {
+        // Visible atom — update position, preserve correct radius for current mode.
+        const radius = (this.baseRadii[i] ?? 0.4) * this.modeScale;
+        dummy.position.set(
+          positions[i * 3],
+          positions[i * 3 + 1],
+          positions[i * 3 + 2],
+        );
+        dummy.quaternion.identity();
+        dummy.scale.setScalar(radius);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      }
     }
 
-    this.atomRenderer.mesh.instanceMatrix.needsUpdate = true;
-    this.atomRenderer.mesh.computeBoundingSphere();
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
 
-    // Update bond positions (bonds connect atoms, so their geometry updates with atoms)
+    // Bonds are pure geometry — update positions regardless of visibility.
+    // BondRenderer.applyBondInstanceVisibility handles which bonds render.
     this.bondRenderer.updatePositions(positions);
 
-    // Update cartoon ribbon if active and visible
+    // Cartoon ribbon only if visible
     if (this.cartoonRenderer?.mesh.visible) {
       this.cartoonRenderer.updatePositions(positions);
     }

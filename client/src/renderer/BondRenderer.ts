@@ -27,6 +27,11 @@ export class BondRenderer {
   // Stored so we can restore instances after hiding without recomputing geometry.
   private originalMatrices: THREE.Matrix4[] = [];
 
+  // Reference to the last bondInstanceEnabled array passed to applyBondInstanceVisibility.
+  // updatePositions re-applies this mask after recomputing geometry so disabled bonds
+  // are not accidentally made visible by the position update.
+  private lastBondInstanceEnabled: boolean[] | null = null;
+
   constructor(atoms: Atom[], bonds: Bond[]) {
     this.validBonds = bonds.filter(
       (bond) => atoms[bond.a] != null && atoms[bond.b] != null,
@@ -102,6 +107,11 @@ export class BondRenderer {
 
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
+  }
+
+  /** Returns the number of valid (renderable) bonds. Used to size bondInstanceEnabled[]. */
+  getValidBondCount(): number {
+    return this.validBonds.length;
   }
 
   // ── Colour ──────────────────────────────────────────────────────────────────
@@ -190,6 +200,13 @@ export class BondRenderer {
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
+
+    // Re-apply the visibility mask so bonds that were disabled before the position
+    // update remain hidden. Without this, updatePositions would restore all bond
+    // instance matrices to their canonical (visible) form, ignoring bondInstanceEnabled.
+    if (this.lastBondInstanceEnabled !== null) {
+      this.applyBondInstanceVisibility(this.lastBondInstanceEnabled);
+    }
   }
 
   // ── Visibility ──────────────────────────────────────────────────────────────
@@ -230,6 +247,9 @@ export class BondRenderer {
    * of whether atom spheres are drawn. This enables bonds-only rendering.
    */
   applyBondInstanceVisibility(bondInstanceEnabled: boolean[]): void {
+    // Keep a reference so updatePositions can re-apply after recomputing geometry.
+    this.lastBondInstanceEnabled = bondInstanceEnabled;
+
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     let idx = 0;
     for (let b = 0; b < this.validBonds.length; b++) {

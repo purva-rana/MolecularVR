@@ -96,6 +96,8 @@ function classifyBaseLayer(atom: Atom): BaseSubsetLayer {
   const res = atom.residueName.trim().toUpperCase();
   const el = atom.element.trim().toUpperCase();
 
+  // Residue-name lookups have highest priority and apply to ALL elements including H/D.
+  // This ensures hydrogens of a ligand residue are classified as 'ligand', not 'other'.
   if (WaterResidueNames.has(res)) return "water";
   if (IonNames.has(res)) return "ion";
   if (SaccharideNames.has(res)) return "saccharide";
@@ -103,6 +105,14 @@ function classifyBaseLayer(atom: Atom): BaseSubsetLayer {
   if (AminoAcidResidueNames.has(res)) return "protein";
   if (DnaResidueNames.has(res)) return "dna";
   if (RnaResidueNames.has(res)) return "rna";
+
+  // Element-based fallbacks (monatomic ion by element) only apply to non-H/D atoms.
+  // For H/D that didn't match any residue-name set, classify as 'ligand' — virtually
+  // all unrecognised H/D in structure files come from small-molecule (ligand) residues.
+  // This ensures ligand hydrogens appear as 'ligand_h', not 'other_h'.
+  if (el === "H" || el === "D") return "ligand";
+
+  // Monatomic ion by element (e.g. a bare ZN not listed by residue name)
   if (MonatomicIonElements.has(el)) return "ion";
 
   // Organic hetero residue — treat as ligand
@@ -188,6 +198,13 @@ export class MoleculeController {
   private currentRepresentation: RepresentationMode = "ball-stick";
   private currentAtomScale: number = 0.4;
 
+  /**
+   * Per-base-polymer-layer cartoon visibility flag.
+   * Separate from master/atoms/bonds so the cartoon ribbon can be toggled
+   * independently in cartoon mode. Defaults to true for all polymer layers.
+   */
+  private _cartoonLayerEnabled: Map<BaseSubsetLayer, boolean> = new Map();
+
   public group = new THREE.Group();
   public centroid = new THREE.Vector3();
 
@@ -212,11 +229,18 @@ export class MoleculeController {
     this.group.add(this.atomRenderer.mesh, this.bondRenderer.mesh);
 
     this.centerMolecule(positions);
+    // bondInstanceEnabled must be sized from the renderer's validBonds count, not the
+    // raw bonds array (BondRenderer filters out degenerate/missing-atom bonds).
+    this.bondInstanceEnabled = new Array(
+      this.bondRenderer.getValidBondCount() * 2,
+    ).fill(true);
     this._buildSubsetMaps();
 
     // Default representation is ball-stick; initialises GPU state.
     this.setRepresentation("ball-stick");
     this.setColorScheme("cpk");
+    // Sync initial visibility state to AtomRenderer so setScale skips hidden atoms.
+    this.atomRenderer.syncVisibilityFlags(this.atomSphereVisible);
   }
 
   private _buildSubsetMaps(): void {
@@ -233,8 +257,11 @@ export class MoleculeController {
     }
 
     // All toggles default ON; representation defaults applied by setRepresentation.
+    // atomSphereVisible is reset here; bondInstanceEnabled is sized in loadFromFile
+    // after BondRenderer construction so it matches validBonds count exactly.
     this.atomSphereVisible = new Array(this.atoms.length).fill(true);
-    this.bondInstanceEnabled = new Array(this.bonds.length * 2).fill(true);
+    // Reset bond flags to true (already sized correctly from loadFromFile).
+    this.bondInstanceEnabled.fill(true);
 
     for (const layer of this.subsetIndices.keys()) {
       this.toggleState.set(layer, { master: true, atoms: true, bonds: true });
@@ -280,6 +307,11 @@ export class MoleculeController {
       this.cartoonRenderer,
       this.centroid,
     );
+    this.trajectoryPlayer.syncAtomVisible(
+      this.atomSphereVisible,
+      this.atomRenderer.getBaseRadii(),
+      this.currentAtomScale,
+    );
     this.trajectoryPlayer.loadFrames(frames);
     console.log(
       `[MoleculeController] Loaded ${frames.length} trajectory frames`,
@@ -292,6 +324,11 @@ export class MoleculeController {
       this.bondRenderer,
       this.cartoonRenderer,
       this.centroid,
+    );
+    this.trajectoryPlayer.syncAtomVisible(
+      this.atomSphereVisible,
+      this.atomRenderer.getBaseRadii(),
+      this.currentAtomScale,
     );
     this.trajectoryPlayer.loadFrames(frames);
     console.log(
@@ -401,12 +438,15 @@ export class MoleculeController {
 
     for (const layer of this.subsetIndices.keys()) {
       const isPolymerLayer = this._isPolymerLayer(layer);
-      // In cartoon mode all layers start with atoms/bonds OFF.
-      // Non-cartoon: polymer and non-polymer all ON/OFF per mode defaults.
-      const master = mode === "cartoon" ? isPolymerLayer : true; // polymer ON in cartoon for cartoon mesh
+      const master = mode === "cartoon" ? isPolymerLayer : true;
       const atoms = mode === "cartoon" ? false : atomsDefault;
       const bonds = mode === "cartoon" ? false : bondsDefault;
       this.toggleState.set(layer, { master, atoms, bonds });
+    }
+
+    // Reset cartoon-layer enabled flags — all polymer layers start with cartoon ON in cartoon mode.
+    for (const base of CARTOON_POLYMER_LAYERS) {
+      this._cartoonLayerEnabled.set(base, true);
     }
   }
 
@@ -423,6 +463,8 @@ export class MoleculeController {
       this.currentAtomScale = 0.4;
       this.atomRenderer.setScale(0.4);
     }
+    // Keep trajectory player in sync so frame updates use the correct mode scale.
+    this.trajectoryPlayer?.setModeScale(this.currentAtomScale);
 
     if (mode === "cartoon") {
       // Zero-scale polymer atom instances individually so enabling the renderer
@@ -435,6 +477,8 @@ export class MoleculeController {
           for (const i of indices) this.atomSphereVisible[i] = false;
         }
       }
+      // Sync visibility so setScale (called by trajectory player) skips all hidden atoms.
+      this.atomRenderer.syncVisibilityFlags(this.atomSphereVisible);
       // All bonds off in cartoon by default.
       this.bondInstanceEnabled.fill(false);
       this.bondRenderer.applyBondInstanceVisibility(this.bondInstanceEnabled);
@@ -488,12 +532,46 @@ export class MoleculeController {
    * The UI should read back getToggleState() after calling this to update
    * child eye-button states.
    */
+  /**
+   * Master toggle for a component layer.
+   *
+   * Sets only the `master` flag — atoms/bonds sub-toggle states are preserved.
+   * Effective visibility is `master && atoms` / `master && bonds`, so turning
+   * master OFF hides everything, but the child flags remember their state.
+   * When master is turned ON, children return to whatever state they were in.
+   *
+   * Cascades to the paired hydrogen layer only on the master flag, for the
+   * same reason: hydrogen child toggle state is preserved independently.
+   *
+   * The UI cascades child eye-button visual state separately; MoleculeController
+   * does not dictate UI state — it only drives GPU visibility.
+   */
+  /**
+   * Master toggle — triggers all children with the new value but does not lock
+   * them. Children can be independently re-toggled after this call.
+   *
+   * What this does:
+   *   master, atoms, bonds → all set to `visible`
+   *   cartoon (polymer layers in cartoon mode) → set to `visible`
+   *   hydrogen layer → master, atoms, bonds all set to `visible`
+   *
+   * After this call every child is in the same state as the master, but each
+   * child's setter remains fully callable — state is not locked.
+   */
   setSubsetVisible(layer: SubsetLayer, visible: boolean): void {
+    // Set master + all child toggles to the new value
     this._setToggle(layer, "master", visible);
     this._setToggle(layer, "atoms", visible);
     this._setToggle(layer, "bonds", visible);
 
-    // Cascade to paired hydrogen layer if present.
+    // Cascade to cartoon ribbon ONLY for base polymer layers, not their hydrogen layers.
+    // Toggling protein_h should never hide the cartoon mesh.
+    if (this._isPolymerLayer(layer) && !layer.endsWith("_h")) {
+      const base = layer as BaseSubsetLayer;
+      this._cartoonLayerEnabled.set(base, visible);
+    }
+
+    // Cascade to paired hydrogen layer
     const hydrogenLayer = this._hydrogenLayerOf(layer);
     if (hydrogenLayer) {
       this._setToggle(hydrogenLayer, "master", visible);
@@ -517,7 +595,27 @@ export class MoleculeController {
   setSubsetAtomsEnabled(layer: SubsetLayer, enabled: boolean): void {
     this._setToggle(layer, "atoms", enabled);
     this._refreshSubsetAtomsGpu(layer);
+    // In cartoon mode, enabling atoms on a polymer layer also needs the renderer visible.
     this._syncCartoonMeshRendererVisibility();
+  }
+
+  /**
+   * Cartoon-mesh sub-toggle — only meaningful for polymer layers in cartoon mode.
+   * Hides/shows the CartoonRenderer ribbon independent of atom/bond state.
+   */
+  setSubsetCartoonEnabled(layer: SubsetLayer, enabled: boolean): void {
+    if (!this.cartoonRenderer || this.currentRepresentation !== "cartoon")
+      return;
+    if (!this._isPolymerLayer(layer)) return;
+    // Track in a dedicated field per polymer base layer
+    const base = layer.replace(/_h$/, "") as BaseSubsetLayer;
+    this._cartoonLayerEnabled.set(base, enabled);
+    // Cartoon mesh visible when any base polymer layer has cartoon enabled.
+    // master is not checked — cartoon is independently operable (same as atoms/bonds).
+    const anyVisible = Array.from(CARTOON_POLYMER_LAYERS).some(
+      (pl) => this._cartoonLayerEnabled.get(pl) ?? true,
+    );
+    this.cartoonRenderer.mesh.visible = anyVisible;
   }
 
   /**
@@ -573,7 +671,10 @@ export class MoleculeController {
       atoms: true,
       bonds: true,
     };
-    const shouldShow = state.master && state.atoms;
+    // Effective atom-sphere visibility = atoms flag only. The master toggle is a
+    // "trigger all children" convenience — it cascades child flags but does not
+    // gate them. Children are independently operative regardless of master state.
+    const shouldShow = state.atoms;
     const mesh = this.atomRenderer.mesh;
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     const dummy = new THREE.Object3D();
@@ -596,6 +697,8 @@ export class MoleculeController {
       }
     }
     mesh.instanceMatrix.needsUpdate = true;
+    // Keep AtomRenderer's visibility mirror in sync so setScale skips hidden atoms.
+    this.atomRenderer.syncVisibilityFlags(this.atomSphereVisible);
   }
 
   /**
@@ -616,7 +719,8 @@ export class MoleculeController {
       atoms: true,
       bonds: true,
     };
-    const enabled = state.master && state.bonds;
+    // Effective bond visibility = bonds flag only (same rationale as atoms above).
+    const enabled = state.bonds;
     const atomSet = new Set(this.subsetIndices.get(layer) ?? []);
 
     this.bondRenderer.setLayerBondEnabled(
@@ -635,7 +739,13 @@ export class MoleculeController {
     if (!this.cartoonRenderer || this.currentRepresentation !== "cartoon")
       return;
     if (!this._isPolymerLayer(layer)) return;
-    this.cartoonRenderer.mesh.visible = this._anyPolymerMasterVisible();
+    // Cartoon mesh visible when any base polymer layer has cartoon enabled.
+    // master flag is NOT checked — cartoon visibility is driven solely by the
+    // cartoon sub-toggle, which is independent (same independence as atoms/bonds).
+    const anyVisible = Array.from(CARTOON_POLYMER_LAYERS).some(
+      (pl) => this._cartoonLayerEnabled.get(pl) ?? true,
+    );
+    this.cartoonRenderer.mesh.visible = anyVisible;
   }
 
   /**
@@ -752,7 +862,34 @@ export class MoleculeController {
     );
   }
 
+  /**
+   * Releases all GPU resources and stops the trajectory player.
+   * Called by World before constructing a new MoleculeController.
+   */
   dispose(): void {
+    this.trajectoryPlayer?.stop();
+    // Nulling trajectoryPlayer prevents stale tick() refs from doing work after disposal.
+    (this as any).trajectoryPlayer = null;
+
+    if (this.cartoonRenderer) {
+      this.group.remove(this.cartoonRenderer.mesh);
+      this.cartoonRenderer.dispose();
+      this.cartoonRenderer = null;
+    }
+
+    this.ssPerResidue = null;
+    this.atoms = [];
+    this.centeredAtoms = [];
+    this.bonds = [];
+    this.atomLayer = [];
+    this.atomSphereVisible = [];
+    this.bondInstanceEnabled = [];
+    this.subsetIndices.clear();
+    this.toggleState.clear();
+    this._cartoonLayerEnabled.clear();
+    this.selectedAtom = null;
+
+    this.group.clear(); // removes atomRenderer.mesh and bondRenderer.mesh from scene
     this.parser.dispose();
   }
 }

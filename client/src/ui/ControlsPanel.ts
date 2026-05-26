@@ -137,6 +137,8 @@ export class ControlsPanel {
   private subsetMasterCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
   private subsetAtomsCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
   private subsetBondsCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
+  private subsetCartoonCbs: Array<(layer: SubsetLayer, v: boolean) => void> =
+    [];
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -171,10 +173,27 @@ export class ControlsPanel {
    */
   resetToLoadDefaults(): void {
     if (!this.panelElement) return;
+
+    // Remove the cartoon option if it was added for a previous structure.
+    // It will be re-added by unlockCartoonMode() when SS data arrives.
     const sel =
       this.panelElement.querySelector<HTMLSelectElement>("#repr-select")!;
+    const cartoonOpt = sel.querySelector<HTMLOptionElement>(
+      'option[value="cartoon"]',
+    );
+    if (cartoonOpt) sel.removeChild(cartoonOpt);
+    this.cartoonUnlocked = false;
+
     sel.value = "ball-stick";
     this.representationMode = "ball-stick";
+
+    // Hide trajectory section — it will re-appear when activateTrajectoryControls
+    // is called for the new molecule (only if a trajectory was uploaded).
+    const trajSection = this.panelElement.querySelector<HTMLElement>(
+      "#trajectory-section",
+    );
+    if (trajSection) trajSection.style.display = "none";
+
     // Fire repr callback so MoleculeController.setRepresentation is called.
     this.representationCbs.forEach((cb) => cb("ball-stick"));
   }
@@ -220,16 +239,15 @@ export class ControlsPanel {
       const bondsDefault = isCartoon ? false : bondsDef;
       const hMasterDefault = masterDefault;
 
-      container.appendChild(
-        this.buildLayerNode(
-          baseLayer as SubsetLayer,
-          hasHydrogens ? hydrogenLayer : null,
-          masterDefault,
-          atomsDefault,
-          bondsDefault,
-          hMasterDefault,
-        ),
+      const node = this.buildLayerNode(
+        baseLayer as SubsetLayer,
+        hasHydrogens ? hydrogenLayer : null,
+        masterDefault,
+        atomsDefault,
+        bondsDefault,
+        hMasterDefault,
       );
+      container.appendChild(node);
 
       // Fire initial state so MoleculeController is in sync from load.
       this.subsetMasterCbs.forEach((cb) =>
@@ -291,12 +309,26 @@ export class ControlsPanel {
     const children = document.createElement("div");
     children.className = "mvr-tree-children";
 
+    const isPolymer = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
+    // Cartoon toggle only exists for polymer layers; defaults to ON in cartoon mode, absent otherwise.
+    const cartoonDefault = this.representationMode === "cartoon";
+
     const childDefs: Array<{
       label: string;
       layer: SubsetLayer;
-      type: "atoms" | "bonds" | "master";
+      type: "atoms" | "bonds" | "master" | "cartoon";
       active: boolean;
     }> = [
+      ...(isPolymer && this.representationMode === "cartoon"
+        ? [
+            {
+              label: "Cartoon",
+              layer: baseLayer,
+              type: "cartoon" as const,
+              active: cartoonDefault,
+            },
+          ]
+        : []),
       { label: "Atoms", layer: baseLayer, type: "atoms", active: atomsDefault },
       { label: "Bonds", layer: baseLayer, type: "bonds", active: bondsDefault },
       ...(hydrogenLayer
@@ -337,27 +369,32 @@ export class ControlsPanel {
         chevron.innerHTML = expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT;
       });
 
-    // Master eye: toggle all children to same state
+    // Master eye: sets all children to the same state and fires each child callback.
+    // This is a trigger — children update to match master — but children remain
+    // independently clickable afterward (state is not locked).
     header
       .querySelector<HTMLButtonElement>(".js-master-eye")!
       .addEventListener("click", () => {
-        const btn = header.querySelector<HTMLButtonElement>(".js-master-eye")!;
-        const nowOn = !btn.classList.contains("active");
-        this.setEyeActive(btn, nowOn);
+        const masterBtn =
+          header.querySelector<HTMLButtonElement>(".js-master-eye")!;
+        const nowOn = !masterBtn.classList.contains("active");
+        this.setEyeActive(masterBtn, nowOn);
 
-        // Cascade: set all child eyes to the same state
+        // Update every child eye to match master and fire its callback.
         children
           .querySelectorAll<HTMLButtonElement>(".js-child-eye")
           .forEach((childBtn) => {
             this.setEyeActive(childBtn, nowOn);
+            // Restore full opacity — children are never locked/disabled.
+            childBtn.style.opacity = "";
             this.fireChildCallback(childBtn, nowOn);
           });
 
-        // Fire master callback
+        // Fire master callback so controller cascades all flags.
         this.subsetMasterCbs.forEach((cb) => cb(baseLayer, nowOn));
       });
 
-    // Individual child eyes
+    // Individual child eyes — always independently clickable.
     children.addEventListener("click", (e) => {
       const btn = (e.target as Element).closest<HTMLButtonElement>(
         ".js-child-eye",
@@ -374,12 +411,14 @@ export class ControlsPanel {
   /** Fires the correct callback based on data-type. */
   private fireChildCallback(btn: HTMLButtonElement, value: boolean): void {
     const layer = btn.dataset.layer as SubsetLayer;
-    const type = btn.dataset.type as "atoms" | "bonds" | "master";
+    const type = btn.dataset.type as "atoms" | "bonds" | "master" | "cartoon";
     if (type === "atoms") this.subsetAtomsCbs.forEach((cb) => cb(layer, value));
     else if (type === "bonds")
       this.subsetBondsCbs.forEach((cb) => cb(layer, value));
     else if (type === "master")
       this.subsetMasterCbs.forEach((cb) => cb(layer, value));
+    else if (type === "cartoon")
+      this.subsetCartoonCbs.forEach((cb) => cb(layer, value));
   }
 
   private setEyeActive(btn: HTMLButtonElement, active: boolean): void {
@@ -421,21 +460,31 @@ export class ControlsPanel {
         node
           .querySelectorAll<HTMLButtonElement>(".js-child-eye")
           .forEach((childBtn) => {
-            const type = childBtn.dataset.type as "atoms" | "bonds" | "master";
+            const type = childBtn.dataset.type as
+              | "atoms"
+              | "bonds"
+              | "master"
+              | "cartoon";
             const layer = childBtn.dataset.layer as SubsetLayer;
             let newOn: boolean;
             if (type === "master") {
-              // Hydrogen layer — follows its parent master
               newOn = masterOn;
               this.subsetMasterCbs.forEach((cb) => cb(layer, newOn));
             } else if (type === "atoms") {
               newOn = atomsOn;
               this.subsetAtomsCbs.forEach((cb) => cb(layer, newOn));
-            } else {
+            } else if (type === "bonds") {
               newOn = bondsOn;
               this.subsetBondsCbs.forEach((cb) => cb(layer, newOn));
+            } else if (type === "cartoon") {
+              newOn = isCartoon;
+              this.subsetCartoonCbs.forEach((cb) => cb(layer, newOn));
+            } else {
+              newOn = bondsOn;
             }
             this.setEyeActive(childBtn, newOn);
+            // Ensure no residual opacity from a previous dimmed state.
+            childBtn.style.opacity = "";
           });
       });
   }
@@ -621,6 +670,9 @@ export class ControlsPanel {
   }
   onSubsetBondsChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
     this.subsetBondsCbs.push(cb);
+  }
+  onSubsetCartoonChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
+    this.subsetCartoonCbs.push(cb);
   }
 
   // ── DOM construction ──────────────────────────────────────────────────────

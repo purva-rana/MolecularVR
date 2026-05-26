@@ -140,7 +140,9 @@ export class World {
       () => this.resetView(),
     );
     this.ui.init();
-    this.loop.updatables.push(this.ui.getTicker());
+    const uiTicker = this.ui.getTicker() as any;
+    uiTicker._isUiTicker = true;
+    this.loop.updatables.push(uiTicker);
   }
 
   async init(
@@ -160,9 +162,16 @@ export class World {
     }
 
     // -- Dispose previous molecule before loading the new one --------------------
+    // Strip any trajectory tickers pushed during the previous load so they don't
+    // accumulate across reloads. The UI ticker is marked _isUiTicker and survives.
+    // The OrbitControls ticker at index 0 has no _isUiTicker flag but is also not
+    // a trajectory ticker — keep everything that isn't explicitly a trajectory ticker.
+    this.loop.updatables = this.loop.updatables.filter(
+      (u: any) => u._isTrajectoryTicker !== true,
+    );
+
     if (this.moleculeController) {
-      // group.clear() removes and disposes all child meshes from the scene group
-      this.moleculeController.group.clear();
+      // dispose() stops the trajectory player, clears cartoon renderer, GPU state.
       this.moleculeController.dispose();
       this.moleculeController = new MoleculeController(this.scene);
     } else {
@@ -375,7 +384,10 @@ export class World {
       const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();
       if (!trajectoryPlayer) return;
 
-      this.loop.updatables.push({ tick: () => trajectoryPlayer.tick() });
+      this.loop.updatables.push({
+        tick: () => trajectoryPlayer.tick(),
+        _isTrajectoryTicker: true,
+      });
       this.ui?.activateTrajectoryControls(trajectoryPlayer);
       // this.vrPanel?.setTrajectoryPlayer(trajectoryPlayer); // uncomment when VR panel supports late binding
 
@@ -857,7 +869,7 @@ export class World {
   }
 
   /** Proxy to UISystem.waitForFiles() — resolves when user clicks Load Molecule. */
-  waitForFiles(): Promise<import('../ui/UISystem').SelectedFiles> {
+  waitForFiles(): Promise<import("../ui/UISystem").SelectedFiles> {
     return this.ui.waitForFiles();
   }
 

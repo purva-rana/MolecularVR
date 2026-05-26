@@ -250,6 +250,10 @@ export class UISystem {
       this.moleculeController.setSubsetBondsEnabled(layer as SubsetLayer, visible);
     });
 
+    this.controlsPanel.onSubsetCartoonChange((layer, visible) => {
+      this.moleculeController.setSubsetCartoonEnabled(layer as SubsetLayer, visible);
+    });
+
     this.controlsPanel.onScreenshot(() => this.takeScreenshot());
 
     this.controlsPanel.onShare(() => this.openShareModal());
