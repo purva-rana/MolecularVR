@@ -285,6 +285,11 @@ export class MoleculeController {
     this.cartoonRenderer = new CartoonRenderer(this.atoms, this.ssPerResidue);
     this.group.add(this.cartoonRenderer.mesh);
     // Re-apply current representation to integrate cartoon mesh into existing state.
+    // Also re-run _resetTogglesToModeDefaults so _cartoonLayerEnabled flags are
+    // current — needed when SS loads async after the user has already entered cartoon mode.
+    if (this.currentRepresentation === "cartoon") {
+      this._resetTogglesToModeDefaults("cartoon");
+    }
     this._applyRepresentationVisibility(this.currentRepresentation);
   }
 
@@ -496,8 +501,20 @@ export class MoleculeController {
     }
 
     if (this.cartoonRenderer) {
-      this.cartoonRenderer.mesh.visible =
-        mode === "cartoon" && this._anyPolymerMasterVisible();
+      // Use _cartoonLayerEnabled directly — consistent with per-toggle updates.
+      // Only check polymer layers present in the structure to avoid absent layers
+      // keeping the mesh visible via the `?? true` default.
+      const presentPolymerLayers = Array.from(CARTOON_POLYMER_LAYERS).filter(
+        (pl) =>
+          this.subsetIndices.has(pl) ||
+          this.subsetIndices.has(`${pl}_h` as SubsetLayer),
+      );
+      const cartoonVisible =
+        mode === "cartoon" &&
+        presentPolymerLayers.some(
+          (pl) => this._cartoonLayerEnabled.get(pl) ?? true,
+        );
+      this.cartoonRenderer.mesh.visible = cartoonVisible;
     }
   }
 
@@ -610,9 +627,13 @@ export class MoleculeController {
     // Track in a dedicated field per polymer base layer
     const base = layer.replace(/_h$/, "") as BaseSubsetLayer;
     this._cartoonLayerEnabled.set(base, enabled);
-    // Cartoon mesh visible when any base polymer layer has cartoon enabled.
-    // master is not checked — cartoon is independently operable (same as atoms/bonds).
-    const anyVisible = Array.from(CARTOON_POLYMER_LAYERS).some(
+    // Only consider polymer layers present in the structure (same rationale as _handleCartoonMeshUpdate).
+    const presentPolymerLayers = Array.from(CARTOON_POLYMER_LAYERS).filter(
+      (pl) =>
+        this.subsetIndices.has(pl) ||
+        this.subsetIndices.has(`${pl}_h` as SubsetLayer),
+    );
+    const anyVisible = presentPolymerLayers.some(
       (pl) => this._cartoonLayerEnabled.get(pl) ?? true,
     );
     this.cartoonRenderer.mesh.visible = anyVisible;
@@ -739,10 +760,15 @@ export class MoleculeController {
     if (!this.cartoonRenderer || this.currentRepresentation !== "cartoon")
       return;
     if (!this._isPolymerLayer(layer)) return;
-    // Cartoon mesh visible when any base polymer layer has cartoon enabled.
-    // master flag is NOT checked — cartoon visibility is driven solely by the
-    // cartoon sub-toggle, which is independent (same independence as atoms/bonds).
-    const anyVisible = Array.from(CARTOON_POLYMER_LAYERS).some(
+    // Only consider polymer layers that are actually present in the loaded structure.
+    // Absent layers must not contribute via `?? true` — that would keep the mesh
+    // visible even when every present polymer layer is explicitly hidden.
+    const presentPolymerLayers = Array.from(CARTOON_POLYMER_LAYERS).filter(
+      (pl) =>
+        this.subsetIndices.has(pl) ||
+        this.subsetIndices.has(`${pl}_h` as SubsetLayer),
+    );
+    const anyVisible = presentPolymerLayers.some(
       (pl) => this._cartoonLayerEnabled.get(pl) ?? true,
     );
     this.cartoonRenderer.mesh.visible = anyVisible;
@@ -865,6 +891,11 @@ export class MoleculeController {
   }
 
   /** True if any CARTOON_POLYMER_LAYERS base layer has master=true. */
+  /**
+   * @deprecated master flag no longer gates GPU visibility (removed to allow independent
+   * child toggles). Retained only for documentation; no current call sites.
+   * Safe to remove once confirmed stable.
+   */
   private _anyPolymerMasterVisible(): boolean {
     return Array.from(CARTOON_POLYMER_LAYERS).some(
       (pl) => this.toggleState.get(pl)?.master ?? false,

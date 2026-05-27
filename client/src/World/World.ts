@@ -335,7 +335,7 @@ export class World {
     this.controls.update();
     this.controls.saveState();
 
-    // this.addDevCredit(container);
+    this.addDevCredit(container);
 
     console.log(
       "[World] Initialization complete. Scene contains",
@@ -868,15 +868,15 @@ export class World {
     ele.textContent = "MolecularVR by Purva Rana, 2026";
     Object.assign(ele.style, {
       position: "absolute",
-      bottom: "12px",
-      right: "28px",
+      bottom: "28px",
+      left: "24px",
       fontSize: "11px",
       fontFamily: "system-ui, sans-serif",
-      color: "rgba(255,255,255,0.18)",
+      color: "rgb(141, 155, 158)", // #859397
       letterSpacing: "0.06em",
       userSelect: "none",
       pointerEvents: "none",
-      zIndex: "1500",
+      zIndex: "99",
     });
     container.appendChild(ele);
   }

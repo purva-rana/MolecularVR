@@ -26,7 +26,7 @@ import { CARTOON_POLYMER_LAYERS } from "../World/MoleculeController";
 export type RepresentationMode = "spacefill" | "ball-stick" | "cartoon";
 export type ColorSchemeMode = "cpk" | "elemental" | "custom";
 
-// ── Mode defaults ─────────────────────────────────────────────────────────────
+// -- Mode defaults -------------------------------------------------------------
 
 interface ModeDefault {
   atoms: boolean;
@@ -38,7 +38,7 @@ const MODE_DEFAULTS: Record<RepresentationMode, ModeDefault> = {
   cartoon: { atoms: false, bonds: false },
 };
 
-// ── Labels / ordering ─────────────────────────────────────────────────────────
+// -- Labels / ordering ---------------------------------------------------------
 
 const LAYER_LABELS: Partial<Record<string, string>> = {
   protein: "Protein",
@@ -66,7 +66,7 @@ const LAYER_ORDER: string[] = [
   "other",
 ];
 
-// ── SVG icons ─────────────────────────────────────────────────────────────────
+// -- SVG icons -----------------------------------------------------------------
 
 const ICON_EYE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"
   stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -119,7 +119,7 @@ const ICON_SHARE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
   <line x1="15.41" y1="6.51"  x2="8.59"  y2="10.49"/>
 </svg>`;
 
-// ── ControlsPanel ─────────────────────────────────────────────────────────────
+// -- ControlsPanel -------------------------------------------------------------
 
 export class ControlsPanel {
   private panelElement!: HTMLElement;
@@ -140,7 +140,7 @@ export class ControlsPanel {
   private subsetCartoonCbs: Array<(layer: SubsetLayer, v: boolean) => void> =
     [];
 
-  // ── Lifecycle ─────────────────────────────────────────────────────────────
+  // -- Lifecycle -------------------------------------------------------------
 
   mount(container: HTMLElement): void {
     this.panelElement = this.buildPanel();
@@ -164,7 +164,7 @@ export class ControlsPanel {
     if (el) el.textContent = `Active Structure: ${name.toUpperCase()}`;
   }
 
-  // ── Reset on load ─────────────────────────────────────────────────────────
+  // -- Reset on load ---------------------------------------------------------
 
   /**
    * Called by UISystem.refreshSubsetToggles() on every new molecule load.
@@ -198,7 +198,7 @@ export class ControlsPanel {
     this.representationCbs.forEach((cb) => cb("ball-stick"));
   }
 
-  // ── Component tree ────────────────────────────────────────────────────────
+  // -- Component tree --------------------------------------------------------
 
   /**
    * Builds the collapsible component tree from the detected layers.
@@ -289,12 +289,14 @@ export class ControlsPanel {
     hMasterDefault: boolean,
   ): HTMLElement {
     const label = LAYER_LABELS[baseLayer as string] ?? baseLayer;
+    const isPolymer = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
+    const isCartoon = this.representationMode === "cartoon";
 
-    // ── Wrapper ──────────────────────────────────────────────────────────────
+    // -- Wrapper --------------------------------------------------------------
     const wrapper = document.createElement("div");
     wrapper.className = "mvr-tree-node";
 
-    // ── Header ───────────────────────────────────────────────────────────────
+    // -- Header ---------------------------------------------------------------
     const header = document.createElement("div");
     header.className = "mvr-tree-header";
     header.innerHTML = `
@@ -305,27 +307,28 @@ export class ControlsPanel {
       <span class="mvr-tree-label">${label}</span>`;
     wrapper.appendChild(header);
 
-    // ── Children ─────────────────────────────────────────────────────────────
+    // -- Children -------------------------------------------------------------
     const children = document.createElement("div");
     children.className = "mvr-tree-children";
 
-    const isPolymer = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
-    // Cartoon toggle only exists for polymer layers; defaults to ON in cartoon mode, absent otherwise.
-    const cartoonDefault = this.representationMode === "cartoon";
-
+    // For polymer layers, always build the Cartoon row — it is hidden via CSS
+    // display:none when not in cartoon mode and revealed by applyModeDefaults.
+    // Building it at construction time avoids timing issues with async SS loading.
     const childDefs: Array<{
       label: string;
       layer: SubsetLayer;
       type: "atoms" | "bonds" | "master" | "cartoon";
       active: boolean;
+      hiddenOutsideCartoon?: boolean;
     }> = [
-      ...(isPolymer && this.representationMode === "cartoon"
+      ...(isPolymer
         ? [
             {
               label: "Cartoon",
               layer: baseLayer,
               type: "cartoon" as const,
-              active: cartoonDefault,
+              active: isCartoon,
+              hiddenOutsideCartoon: true,
             },
           ]
         : []),
@@ -346,6 +349,8 @@ export class ControlsPanel {
     for (const def of childDefs) {
       const row = document.createElement("div");
       row.className = "mvr-tree-child-row";
+      // Cartoon row is hidden when not in cartoon mode, shown by applyModeDefaults.
+      if (def.hiddenOutsideCartoon && !isCartoon) row.style.display = "none";
       row.innerHTML = `
         <button class="mvr-eye-btn js-child-eye ${def.active ? "active" : ""}"
                 data-layer="${def.layer}"
@@ -357,7 +362,7 @@ export class ControlsPanel {
 
     wrapper.appendChild(children);
 
-    // ── Events ───────────────────────────────────────────────────────────────
+    // -- Events ---------------------------------------------------------------
 
     // Chevron: expand / collapse children
     header
@@ -426,7 +431,7 @@ export class ControlsPanel {
     btn.innerHTML = active ? ICON_EYE : ICON_EYE_OFF;
   }
 
-  // ── Mode change ───────────────────────────────────────────────────────────
+  // -- Mode change -----------------------------------------------------------
 
   /**
    * Resets all tree eye buttons to mode-appropriate defaults and fires all
@@ -442,7 +447,6 @@ export class ControlsPanel {
       this.panelElement?.querySelector<HTMLElement>("#subset-toggles");
     if (!container) return;
 
-    // Reset each tree node
     container
       .querySelectorAll<HTMLElement>(".mvr-tree-node")
       .forEach((node) => {
@@ -453,10 +457,23 @@ export class ControlsPanel {
         const masterOn = isCartoon ? isPolymer : true;
         const atomsOn = isCartoon ? false : atomsDef;
         const bondsOn = isCartoon ? false : bondsDef;
+        const children = node.querySelector<HTMLElement>(".mvr-tree-children")!;
 
+        // -- Show or hide the Cartoon child row based on mode ----------------
+        // The row is always in the DOM (built in buildLayerNode) but hidden outside cartoon mode.
+        if (isPolymer) {
+          const cartoonRow =
+            children
+              .querySelector<HTMLElement>('[data-type="cartoon"]')
+              ?.closest<HTMLElement>(".mvr-tree-child-row") ?? null;
+          if (cartoonRow) cartoonRow.style.display = isCartoon ? "" : "none";
+        }
+
+        // -- Update master eye -------------------------------------------------
         this.setEyeActive(masterBtn, masterOn);
         this.subsetMasterCbs.forEach((cb) => cb(baseLayer, masterOn));
 
+        // -- Update existing child eyes ----------------------------------------
         node
           .querySelectorAll<HTMLButtonElement>(".js-child-eye")
           .forEach((childBtn) => {
@@ -477,33 +494,32 @@ export class ControlsPanel {
               newOn = bondsOn;
               this.subsetBondsCbs.forEach((cb) => cb(layer, newOn));
             } else if (type === "cartoon") {
-              newOn = isCartoon;
+              newOn = true;
               this.subsetCartoonCbs.forEach((cb) => cb(layer, newOn));
             } else {
               newOn = bondsOn;
             }
             this.setEyeActive(childBtn, newOn);
-            // Ensure no residual opacity from a previous dimmed state.
-            childBtn.style.opacity = "";
+            childBtn.style.opacity = masterOn ? "" : "0.4";
           });
       });
   }
 
-  // ── Cartoon unlock ────────────────────────────────────────────────────────
+  // -- Cartoon unlock --------------------------------------------------------
 
   unlockCartoonMode(): void {
     if (this.cartoonUnlocked) return;
     this.cartoonUnlocked = true;
-    const reprSelect =
+    const sel =
       this.panelElement?.querySelector<HTMLSelectElement>("#repr-select");
-    if (!reprSelect) return;
-    const cartoonOption = document.createElement("option");
-    cartoonOption.value = "cartoon";
-    cartoonOption.textContent = "Cartoon";
-    reprSelect.appendChild(cartoonOption);
+    if (!sel) return;
+    const opt = document.createElement("option");
+    opt.value = "cartoon";
+    opt.textContent = "Cartoon";
+    sel.appendChild(opt);
   }
 
-  // ── Trajectory controls ───────────────────────────────────────────────────
+  // -- Trajectory controls ---------------------------------------------------
 
   activateTrajectoryControls(player: TrajectoryPlayer): void {
     const section = this.panelElement?.querySelector<HTMLElement>(
@@ -542,7 +558,7 @@ export class ControlsPanel {
     });
   }
 
-  // ── Atom inspector ────────────────────────────────────────────────────────
+  // -- Atom inspector --------------------------------------------------------
 
   updateAtomInspector(index: number, atoms: Atom[]): void {
     const atom = atoms[index];
@@ -597,7 +613,7 @@ export class ControlsPanel {
     if (el) el.style.display = "none";
   }
 
-  // ── Scene tree ────────────────────────────────────────────────────────────
+  // -- Scene tree ------------------------------------------------------------
 
   addSceneTreeSection(
     molecules: Array<{
@@ -642,7 +658,7 @@ export class ControlsPanel {
     this.panelElement.insertBefore(section, this.panelElement.firstChild);
   }
 
-  // ── Callback registration ─────────────────────────────────────────────────
+  // -- Callback registration -------------------------------------------------
 
   onRepresentationChange(cb: (mode: RepresentationMode) => void): void {
     this.representationCbs.push(cb);
@@ -675,7 +691,7 @@ export class ControlsPanel {
     this.subsetCartoonCbs.push(cb);
   }
 
-  // ── DOM construction ──────────────────────────────────────────────────────
+  // -- DOM construction ------------------------------------------------------
 
   private buildPanel(): HTMLElement {
     const panel = document.createElement("div");
@@ -683,7 +699,7 @@ export class ControlsPanel {
 
     panel.innerHTML = `
       <style>
-        /* ── Component tree styles ───────────────────────────────────────── */
+        /* -- Component tree styles ----------------------------------------- */
         .mvr-tree-node         { display:flex; flex-direction:column; }
         .mvr-tree-header       { display:flex; align-items:center; gap:4px; padding:3px 0; }
         .mvr-tree-children     {
