@@ -501,20 +501,24 @@ export class MoleculeController {
     }
 
     if (this.cartoonRenderer) {
-      // Use _cartoonLayerEnabled directly — consistent with per-toggle updates.
-      // Only check polymer layers present in the structure to avoid absent layers
-      // keeping the mesh visible via the `?? true` default.
       const presentPolymerLayers = Array.from(CARTOON_POLYMER_LAYERS).filter(
         (pl) =>
           this.subsetIndices.has(pl) ||
           this.subsetIndices.has(`${pl}_h` as SubsetLayer),
       );
-      const cartoonVisible =
+      // Apply per-type visibility so each polymer type mesh matches its toggle state.
+      for (const pl of presentPolymerLayers) {
+        const enabled =
+          mode === "cartoon" && (this._cartoonLayerEnabled.get(pl) ?? true);
+        this.cartoonRenderer.setTypeVisible(pl as any, enabled);
+      }
+      // Group visible when in cartoon mode and at least one type is shown.
+      const anyVisible =
         mode === "cartoon" &&
         presentPolymerLayers.some(
           (pl) => this._cartoonLayerEnabled.get(pl) ?? true,
         );
-      this.cartoonRenderer.mesh.visible = cartoonVisible;
+      this.cartoonRenderer.mesh.visible = anyVisible;
     }
   }
 
@@ -624,10 +628,11 @@ export class MoleculeController {
     if (!this.cartoonRenderer || this.currentRepresentation !== "cartoon")
       return;
     if (!this._isPolymerLayer(layer)) return;
-    // Track in a dedicated field per polymer base layer
     const base = layer.replace(/_h$/, "") as BaseSubsetLayer;
     this._cartoonLayerEnabled.set(base, enabled);
-    // Only consider polymer layers present in the structure (same rationale as _handleCartoonMeshUpdate).
+    // Show/hide the specific type mesh (protein ribbon, DNA coil, RNA coil independently).
+    this.cartoonRenderer.setTypeVisible(base as any, enabled);
+    // The group itself stays visible as long as at least one type is shown.
     const presentPolymerLayers = Array.from(CARTOON_POLYMER_LAYERS).filter(
       (pl) =>
         this.subsetIndices.has(pl) ||
@@ -760,9 +765,11 @@ export class MoleculeController {
     if (!this.cartoonRenderer || this.currentRepresentation !== "cartoon")
       return;
     if (!this._isPolymerLayer(layer)) return;
-    // Only consider polymer layers that are actually present in the loaded structure.
-    // Absent layers must not contribute via `?? true` — that would keep the mesh
-    // visible even when every present polymer layer is explicitly hidden.
+    const base = layer.replace(/_h$/, "") as BaseSubsetLayer;
+    // Update the individual type mesh visibility for this specific polymer layer.
+    const typeEnabled = this._cartoonLayerEnabled.get(base) ?? true;
+    this.cartoonRenderer.setTypeVisible(base as any, typeEnabled);
+    // Update group visibility: visible when any present polymer type is enabled.
     const presentPolymerLayers = Array.from(CARTOON_POLYMER_LAYERS).filter(
       (pl) =>
         this.subsetIndices.has(pl) ||

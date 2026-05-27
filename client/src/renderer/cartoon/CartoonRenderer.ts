@@ -1,13 +1,22 @@
 /**
  * cartoon/CartoonRenderer.ts
  *
+ * Builds one THREE.Mesh per molecule type (protein / dna / rna) so each
+ * polymer layer can be shown or hidden independently via setTypeVisible().
+ *
+ * The public `mesh` property is a THREE.Group containing up to three child
+ * meshes. MoleculeController treats the group as a single scene object and
+ * calls mesh.visible to gate the whole cartoon; per-type visibility is
+ * controlled via setTypeVisible('protein'|'dna'|'rna', boolean).
+ *
+ * 
  * Responsibilities:
  *  1. Build ResidueSummary[] from atoms + SS array (via ResidueSummary.ts).
  *  2. Group residues by chain and molecule type.
  *  3. Dispatch each chain to the appropriate builder:
  *       protein   → ProteinChainBuilder
  *       dna / rna → NucleicAcidChainBuilder
- *  4. Merge all chain geometries into a single THREE.Mesh.
+ *  4. Add all chain geometries into a single THREE.Group.
  *  5. Handle trajectory frame updates (position patches on existing atom list).
  *
  * This file intentionally contains no geometry math - it only orchestrates the
@@ -35,127 +44,202 @@ import { buildProteinChainGeometry } from "./ProteinChainBuilder";
 import { buildNucleicChainGeometry } from "./NucleicAcidChainBuilder";
 import { mergeGeometries } from "./GeometryExtruder";
 
+type MolType = "protein" | "dna" | "rna";
+
+interface TypeMesh {
+  mesh: THREE.Mesh;
+  positionBuffer: Float32Array | null;
+  normalBuffer: Float32Array | null;
+  vertexCount: number;
+}
+
 export class CartoonRenderer {
-  public mesh: THREE.Mesh;
+  /**
+   * A THREE.Group that contains one child Mesh per present molecule type.
+   * MoleculeController adds this group to the scene and can toggle
+   * `group.visible` to show/hide the whole cartoon at once.
+   */
+  public mesh: THREE.Group;
 
   private atoms: Atom[];
   private ssPerResidue: SecondaryStructureCode[];
 
-  // References into the live geometry buffers — updated in-place each frame
-  private positionBuffer: Float32Array | null = null;
-  private normalBuffer:   Float32Array | null = null;
-  private vertexCount = 0;
+  // One entry per molecule type that has geometry in the loaded structure.
+  private typeMeshes: Map<MolType, TypeMesh> = new Map();
 
   constructor(atoms: Atom[], ssPerResidue: SecondaryStructureCode[]) {
-    this.atoms        = atoms;
+    this.atoms = atoms;
     this.ssPerResidue = ssPerResidue;
 
-    const geometry = this.buildGeometry(atoms);
-    this.cacheBufferRefs(geometry);
-
-    this.mesh = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        roughness: 0.55,
-        metalness: 0.0,
-        side: THREE.DoubleSide,
-        vertexColors: true,
-      }),
-    );
+    this.mesh = new THREE.Group();
+    this.buildTypeMeshes(atoms);
   }
 
   // ── Geometry construction ─────────────────────────────────────────────────
 
-  private buildGeometry(atoms: Atom[]): THREE.BufferGeometry {
+  private buildTypeMeshes(atoms: Atom[]): void {
     const allResidues = buildResidueSummaries(atoms, this.ssPerResidue);
-    if (allResidues.length < 2) return new THREE.BufferGeometry();
+    if (allResidues.length < 2) return;
 
-    // Group by (chainId, moleculeType)
-    const chainMap = new Map<string, typeof allResidues>();
+    // Group residues by (moleculeType, chainId) — one entry per chain per type
+    const byType = new Map<MolType, Map<string, typeof allResidues>>();
+
     for (const residue of allResidues) {
-      const key = `${residue.chainId}:${residue.moleculeType}`;
-      if (!chainMap.has(key)) chainMap.set(key, []);
-      chainMap.get(key)!.push(residue);
+      const mt = residue.moleculeType as MolType;
+      if (mt !== "protein" && mt !== "dna" && mt !== "rna") continue;
+      if (!byType.has(mt)) byType.set(mt, new Map());
+      const chainMap = byType.get(mt)!;
+      if (!chainMap.has(residue.chainId)) chainMap.set(residue.chainId, []);
+      chainMap.get(residue.chainId)!.push(residue);
     }
 
-    const chainGeos: THREE.BufferGeometry[] = [];
-    for (const [, chainResidues] of chainMap) {
-      const type = chainResidues[0].moleculeType;
-      let geo: THREE.BufferGeometry | null = null;
-      if (type === "protein") {
-        geo = buildProteinChainGeometry(chainResidues);
-      } else if (type === "dna" || type === "rna") {
-        geo = buildNucleicChainGeometry(chainResidues, type);
+    for (const [molType, chainMap] of byType) {
+      const chainGeos: THREE.BufferGeometry[] = [];
+      for (const [, chainResidues] of chainMap) {
+        let geo: THREE.BufferGeometry | null = null;
+        if (molType === "protein") {
+          geo = buildProteinChainGeometry(chainResidues);
+        } else {
+          geo = buildNucleicChainGeometry(chainResidues, molType);
+        }
+        if (geo) chainGeos.push(geo);
       }
-      if (geo) chainGeos.push(geo);
-    }
+      if (chainGeos.length === 0) continue;
 
-    if (chainGeos.length === 0) return new THREE.BufferGeometry();
-    return mergeGeometries(chainGeos);
+      const merged = mergeGeometries(chainGeos);
+      const material = new THREE.MeshStandardMaterial({
+        roughness: 0.55,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+        vertexColors: true,
+      });
+      const typeMesh = new THREE.Mesh(merged, material);
+      typeMesh.userData.molType = molType;
+
+      this.mesh.add(typeMesh);
+      this.typeMeshes.set(molType, {
+        mesh: typeMesh,
+        positionBuffer: this.extractBuffer(merged, "position"),
+        normalBuffer: this.extractBuffer(merged, "normal"),
+        vertexCount: merged.getAttribute("position")?.count ?? 0,
+      });
+    }
   }
 
-  /** Store references to the geometry's typed arrays so we can update them in-place. */
-  private cacheBufferRefs(geo: THREE.BufferGeometry): void {
-    const posAttr  = geo.getAttribute("position") as THREE.BufferAttribute | undefined;
-    const normAttr = geo.getAttribute("normal")   as THREE.BufferAttribute | undefined;
-    this.positionBuffer = posAttr  ? (posAttr.array  as Float32Array) : null;
-    this.normalBuffer   = normAttr ? (normAttr.array as Float32Array) : null;
-    this.vertexCount    = posAttr  ? posAttr.count : 0;
+  private extractBuffer(
+    geo: THREE.BufferGeometry,
+    name: string,
+  ): Float32Array | null {
+    const attr = geo.getAttribute(name) as THREE.BufferAttribute | undefined;
+    return attr ? (attr.array as Float32Array) : null;
+  }
+
+  // ── Per-type visibility ───────────────────────────────────────────────────
+
+  /**
+   * Show or hide the geometry for one molecule type.
+   * Called by MoleculeController.setSubsetCartoonEnabled / setSubsetVisible.
+   */
+  setTypeVisible(molType: MolType, visible: boolean): void {
+    const entry = this.typeMeshes.get(molType);
+    if (entry) entry.mesh.visible = visible;
+  }
+
+  getTypeVisible(molType: MolType): boolean {
+    return this.typeMeshes.get(molType)?.mesh.visible ?? false;
+  }
+
+  /** True if the renderer has geometry for this molecule type. */
+  hasType(molType: MolType): boolean {
+    return this.typeMeshes.has(molType);
   }
 
   // ── Trajectory frame update ───────────────────────────────────────────────
 
-  /**
-   * Update cartoon geometry for a new trajectory frame.
-   *
-   * If the new geometry has the same vertex count as the current one
-   * (same topology), positions and normals are updated in-place — no GC.
-   * If the count differs (topology changed mid-trajectory — rare), the
-   * geometry is fully replaced.
-   *
-   * @param frameCoords  Flat [x0,y0,z0, x1,y1,z1, …] for ALL atoms.
-   * @param centroid     Scene centroid subtracted during initial load.
-   */
   updatePositions(frameCoords: Float32Array, centroid?: THREE.Vector3): void {
+    const cx = centroid?.x ?? 0;
+    const cy = centroid?.y ?? 0;
+    const cz = centroid?.z ?? 0;
+
     const updatedAtoms: Atom[] = this.atoms.map((atom, i) => ({
       ...atom,
-      x: frameCoords[i * 3]     - (centroid?.x || 0),
-      y: frameCoords[i * 3 + 1] - (centroid?.y || 0),
-      z: frameCoords[i * 3 + 2] - (centroid?.z || 0),
+      x: frameCoords[i * 3] - cx,
+      y: frameCoords[i * 3 + 1] - cy,
+      z: frameCoords[i * 3 + 2] - cz,
     }));
 
-    const newGeo = this.buildGeometry(updatedAtoms);
+    // Update each type mesh independently
+    for (const [molType, entry] of this.typeMeshes) {
+      this.updateTypeMesh(molType, entry, updatedAtoms);
+    }
+  }
+
+  private updateTypeMesh(
+    molType: MolType,
+    entry: TypeMesh,
+    updatedAtoms: Atom[],
+  ): void {
+    // Rebuild geometry for this type only
+    const allResidues = buildResidueSummaries(updatedAtoms, this.ssPerResidue);
+    const chainGeos: THREE.BufferGeometry[] = [];
+
+    // Re-group by chain for this molecule type
+    const chainMap = new Map<string, typeof allResidues>();
+    for (const r of allResidues) {
+      if ((r.moleculeType as MolType) !== molType) continue;
+      if (!chainMap.has(r.chainId)) chainMap.set(r.chainId, []);
+      chainMap.get(r.chainId)!.push(r);
+    }
+    for (const [, chainResidues] of chainMap) {
+      const geo =
+        molType === "protein"
+          ? buildProteinChainGeometry(chainResidues)
+          : buildNucleicChainGeometry(chainResidues, molType);
+      if (geo) chainGeos.push(geo);
+    }
+    if (chainGeos.length === 0) return;
+
+    const newGeo = mergeGeometries(chainGeos);
     const newPosAttr = newGeo.getAttribute("position") as THREE.BufferAttribute;
 
-    if (this.positionBuffer && newPosAttr.count === this.vertexCount) {
-      // ── Fast path: in-place buffer mutation ──────────────────────────────
-      const newPos  = newPosAttr.array  as Float32Array;
-      const newNorm = (newGeo.getAttribute("normal") as THREE.BufferAttribute | undefined)?.array as Float32Array | undefined;
+    if (entry.positionBuffer && newPosAttr.count === entry.vertexCount) {
+      // Fast path: in-place buffer mutation
+      const newPos = newPosAttr.array as Float32Array;
+      const newNorm = (
+        newGeo.getAttribute("normal") as THREE.BufferAttribute | undefined
+      )?.array as Float32Array | undefined;
+      entry.positionBuffer.set(newPos);
+      if (entry.normalBuffer && newNorm) entry.normalBuffer.set(newNorm);
 
-      this.positionBuffer.set(newPos);
-      if (this.normalBuffer && newNorm) this.normalBuffer.set(newNorm);
-
-      const posAttr  = this.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-      const normAttr = this.mesh.geometry.getAttribute("normal")   as THREE.BufferAttribute | undefined;
-      posAttr.needsUpdate  = true;
+      const posAttr = entry.mesh.geometry.getAttribute(
+        "position",
+      ) as THREE.BufferAttribute;
+      const normAttr = entry.mesh.geometry.getAttribute("normal") as
+        | THREE.BufferAttribute
+        | undefined;
+      posAttr.needsUpdate = true;
       if (normAttr) normAttr.needsUpdate = true;
-
-      // Dispose the temporary geometry — we copied its data, don't need the object
       newGeo.dispose();
     } else {
-      // ── Slow path: full geometry replacement (topology changed) ────────────
-      this.mesh.geometry.dispose();
-      this.mesh.geometry = newGeo;
-      this.cacheBufferRefs(newGeo);
+      // Slow path: topology changed
+      entry.mesh.geometry.dispose();
+      entry.mesh.geometry = newGeo;
+      entry.positionBuffer = this.extractBuffer(newGeo, "position");
+      entry.normalBuffer = this.extractBuffer(newGeo, "normal");
+      entry.vertexCount = newPosAttr.count;
     }
   }
 
   // ── Cleanup ───────────────────────────────────────────────────────────────
 
   dispose(): void {
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-    this.positionBuffer = null;
-    this.normalBuffer   = null;
+    for (const entry of this.typeMeshes.values()) {
+      entry.mesh.geometry.dispose();
+      (entry.mesh.material as THREE.Material).dispose();
+      entry.positionBuffer = null;
+      entry.normalBuffer = null;
+    }
+    this.typeMeshes.clear();
+    this.mesh.clear();
   }
 }
