@@ -813,9 +813,12 @@ export class MoleculeController {
   };
 
   private highlightAtom(index: number): void {
+    // Guard: atoms may be empty if called during a dispose-reload cycle.
+    if (!this.atomRenderer || index >= this.atoms.length) return;
     const mesh = this.atomRenderer.mesh;
     const color = new THREE.Color();
-    if (this.selectedAtom !== null) {
+    // Restore the previous selection's original colour before highlighting the new atom.
+    if (this.selectedAtom !== null && this.selectedAtom < this.atoms.length) {
       color.setHex(
         this.scheme[this.atoms[this.selectedAtom].element.toUpperCase()] ??
           0xffffff,
@@ -829,6 +832,12 @@ export class MoleculeController {
 
   private clearSelection(): void {
     if (this.selectedAtom === null) return;
+    // Guard: selectedAtom may reference an index from a previously loaded molecule
+    // whose atoms array has since been cleared by dispose().
+    if (!this.atomRenderer || this.selectedAtom >= this.atoms.length) {
+      this.selectedAtom = null;
+      return;
+    }
     this.atomRenderer.mesh.setColorAt(
       this.selectedAtom,
       new THREE.Color(

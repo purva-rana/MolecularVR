@@ -187,6 +187,19 @@ export class World {
     this.ui?.setActiveStructureName(topologyFile.name);
     this.ui?.refreshSubsetToggles();
 
+    // Re-point InteractionSystem to the new atom mesh and new MoleculeController.
+    // Without this, clicks after a reload raycst against the disposed mesh and invoke
+    // handleAtomSelection on the old controller whose atoms array is empty, causing
+    // "Cannot read properties of undefined (reading 'element')".
+    this.interaction?.updateTarget(
+      this.moleculeController.getAtomRenderer().mesh,
+      (index) => {
+        this.moleculeController.handleAtomSelection(index);
+        this.ui?.updateAtomInspector(index, this.moleculeController.getAtoms());
+        this.vrPanel?.updateAtomInfo(index, this.moleculeController.getAtoms());
+      },
+    );
+
     // -- VR panel ----------------------------------------------------------------------------
     this.vrPanel = new MolecularUIPanel(
       this.moleculeController,

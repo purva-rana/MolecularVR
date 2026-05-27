@@ -36,10 +36,23 @@ export class InteractionSystem {
   //   const ctrl = this.renderer.xr.getController(0);
   //   this.scene.add(ctrl);
   //   this.interaction.initXRController(ctrl);
-  // 
+  //
+
+  /**
+   * Updates the raycasting target and selection callback for a new molecule load.
+   * Must be called after every loadFromFile so clicks hit the new mesh and invoke
+   * the new MoleculeController's handleAtomSelection instead of the old disposed one.
+   */
+  updateTarget(
+    atomMesh: THREE.InstancedMesh,
+    onSelect: (index: number | null) => void,
+  ): void {
+    this.atomMesh = atomMesh;
+    this.onSelect = onSelect;
+  }
 
   initXRController(controller: THREE.XRTargetRaySpace): void {
-    const origin    = new THREE.Vector3();
+    const origin = new THREE.Vector3();
     const direction = new THREE.Vector3();
 
     controller.addEventListener("select", () => {
@@ -61,30 +74,28 @@ export class InteractionSystem {
       }
     });
   }
-  
+
   dispose(): void {
     this.domElement.removeEventListener("pointerdown", this.handlePointerDown);
   }
 
   // -- Desktop raycasting support --------------------------------------------------
   private handlePointerDown = (event: PointerEvent) => {
-
     this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
     this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
-    
+
     this.raycaster.setFromCamera(this.mouse, this.camera);
-    
+
     const intersects = this.raycaster.intersectObject(this.atomMesh);
-    
+
     if (intersects.length === 0) {
       this.onSelect?.(null);
       return;
     }
-    
+
     const hit = intersects[0];
     if (hit.instanceId !== undefined) {
       this.onSelect?.(hit.instanceId);
     }
   };
-  
 }
