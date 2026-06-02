@@ -8,7 +8,6 @@
       * { margin: 0; padding: 0; box-sizing: border-box; }
       body { background: #000; overflow: hidden; }
       canvas { display: block; width: 100vw; height: 100vh; }
-
       #status {
         position: fixed; bottom: 12px; left: 12px;
         font: 11px/1.6 monospace; color: #4ecba0;
@@ -50,12 +49,10 @@
       const FONT_JSON = "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.json";
       const FONT_PNG  = "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.png";
 
-      // ─── Design tokens ─────────────────────────────────────────────────────────
-      // VR-first: larger font sizes, taller rows, bigger hit areas
+      // -- Colors -------------------------------------------------------------------
       const C = {
         panelBg:     new THREE.Color(0x060e0e),
         sectionBg:   new THREE.Color(0x121a1a),
-        rowBg:       new THREE.Color(0x0e1515),
         accent:      new THREE.Color(0x1d9e75),
         accentHover: new THREE.Color(0x25c090),
         textMain:    new THREE.Color(0xd4d4d4),
@@ -68,53 +65,70 @@
         btnOff:      new THREE.Color(0x161e1e),
       };
 
-      // Panel geometry
-      const PANEL_W  = 0.30;   // wider for VR readability
-      const PANEL_H  = 0.70;   // taller — more sections
+      // -- Layout constants ---------------------------------------------------------
+      const PANEL_W  = 0.32;
+      const PANEL_H  = 1.0; 
       const PAD      = 0.006;
       const INNER_W  = PANEL_W - PAD * 2;
-      // VR-friendly row heights — must be fingertip-tappable
-      const ROW_H    = 0.032;
-      const BTN_H    = 0.027;  // tighter vertical padding, still tap-friendly
-      const SLIM_H   = 0.016;
-      const FS_LABEL = 0.0095; // section label font
-      const FS_BODY  = 0.0125; // main body text
-      const FS_BTN   = 0.0115; // button labels
-      const FS_MONO  = 0.0095; // monospaced values
 
-      // ─── Helpers ───────────────────────────────────────────────────────────────
+      // three-mesh-ui text centering: the engine places text at baseline-top of the
+      // block. The ONLY reliable way to visually center text is to let the block
+      // height be driven by padding rather than an explicit height, OR to give the
+      // block a padding that equals (block_height - font_size) / 2 on each side.
+      // We use BTN_PAD to compute a true center for all button-like blocks.
+      const FS_LABEL  = 0.0125;   // dim section headers
+      const FS_BODY   = 0.0132;   // normal text / row labels
+      const FS_BTN    = 0.0120;   // button labels
+      const FS_EYE    = 0.0110;   // [on]/[--] — kept as-is per user request
+      const FS_MONO   = 0.0110;   // slider values
+
+      // Button block height & the padding that centers text inside it.
+      // Rule: BTN_PAD = (BTN_H - FS_BTN) / 2   → guarantees equal space above/below.
+      const BTN_H     = 0.038;
+      const BTN_PAD   = (BTN_H - FS_BTN) / 2;   // ≈ 0.0081 → equal top/bottom room
+
+      // Row height (taller than button — holds button + vertical centering room)
+      const ROW_H     = 0.040;
+
+      // Eye button height & its matching padding
+      const EYE_H     = 0.032;
+      const EYE_PAD   = (EYE_H - FS_EYE) / 2;   // ≈ 0.007
+
+      const SLIM_H    = 0.016;
+      const DIVIDER_M = 0.004;
+
+      // -- Helpers ------------------------------------------------------------------
       function makeBlock(opts) { return new ThreeMeshUI.Block(opts); }
       function makeText(content, opts = {}) { return new ThreeMeshUI.Text({ content, ...opts }); }
 
-      // ─── Shared app state ──────────────────────────────────────────────────────
+      // -- App state ----------------------------------------------------------------
       const appState = {
         representation: "ball-stick",
         colorScheme: "cpk",
         opacity: 1.0,
         layers: {
-          protein: { master: true, atoms: true, bonds: true, cartoon: false },
-          ligand:  { master: true, atoms: true, bonds: true, cartoon: false },
+          protein: { master: true,  atoms: true,  bonds: true,  cartoon: false },
+          ligand:  { master: true,  atoms: true,  bonds: true,  cartoon: false },
           solvent: { master: false, atoms: false, bonds: false, cartoon: false },
         },
         trajectoryFrame: 0,
         totalFrames: 80,
-        trajectoryPlaying: false,
         topologyFile: null,
         trajectoryFile: null,
         selectedAtomIndex: null,
       };
 
       const DEMO_ATOMS = [
-        { element:"C",  atomName:"CA",  residueName:"ALA", residueSeq:1,  chainId:"A", bFactor:24.3,  occupancy:1.0 },
-        { element:"N",  atomName:"N",   residueName:"GLY", residueSeq:2,  chainId:"A", bFactor:18.7,  occupancy:0.85 },
-        { element:"O",  atomName:"O",   residueName:"SER", residueSeq:3,  chainId:"B", bFactor:31.1,  occupancy:1.0 },
-        { element:"FE", atomName:"FE",  residueName:"HEM", residueSeq:42, chainId:"C", bFactor:8.9,   occupancy:1.0 },
+        { element:"C",  atomName:"CA", residueName:"ALA", residueSeq:1,  chainId:"A", bFactor:24.3, occupancy:1.0  },
+        { element:"N",  atomName:"N",  residueName:"GLY", residueSeq:2,  chainId:"A", bFactor:18.7, occupancy:0.85 },
+        { element:"O",  atomName:"O",  residueName:"SER", residueSeq:3,  chainId:"B", bFactor:31.1, occupancy:1.0  },
+        { element:"FE", atomName:"FE", residueName:"HEM", residueSeq:42, chainId:"C", bFactor:8.9,  occupancy:1.0  },
       ];
 
       const statusEl = document.getElementById("status");
-      function log(msg) { statusEl.textContent = msg; console.log("[UI-TEST]", msg); }
+      function log(msg) { statusEl.textContent = msg; console.log("[UI]", msg); }
 
-      // ─── Three.js scene ────────────────────────────────────────────────────────
+      // -- Three.js scene -----------------------------------------------------------
       const canvas   = document.getElementById("canvas");
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -140,7 +154,7 @@
       dirLight.position.set(2, 3, 2);
       scene.add(dirLight);
 
-      // ─── Demo molecule (atom spheres + bonds + protein backbone spline) ────────
+      // -- Demo molecule ------------------------------------------------------------
       const moleculeGroup = new THREE.Group();
       moleculeGroup.position.set(-0.22, 0, 0);
       scene.add(moleculeGroup);
@@ -154,21 +168,19 @@
           Math.cos(i * 0.4) * 0.05
         ));
       }
-      const backboneCurve = new THREE.CatmullRomCurve3(backbonePoints);
       const backboneMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(backboneCurve, 40, 0.006, 6, false),
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(backbonePoints), 40, 0.006, 6, false),
         new THREE.MeshPhongMaterial({ color: 0x4ecba0, opacity: 0.7, transparent: true })
       );
       moleculeGroup.add(backboneMesh);
 
       // Atoms
       const atomPositions = [
-        [0.10, 0.10, 0.10], [-0.10, 0.10, 0.08], [0.08, -0.10, 0.10],
-        [-0.08, -0.10, 0.08], [0.10, 0.05, -0.10], [-0.10, 0.05, -0.08],
-        [0.06, -0.08, -0.10], [-0.06, -0.08, -0.08],
+        [0.10,0.10,0.10],[-0.10,0.10,0.08],[0.08,-0.10,0.10],[-0.08,-0.10,0.08],
+        [0.10,0.05,-0.10],[-0.10,0.05,-0.08],[0.06,-0.08,-0.10],[-0.06,-0.08,-0.08],
       ].map(([x,y,z]) => new THREE.Vector3(x,y,z));
 
-      const atomColors = [0xe05252, 0x5295e0, 0xc875e0, 0x4ecba0, 0xe0a052, 0x52e0c8, 0xe0e052, 0xffffff];
+      const atomColors = [0xe05252,0x5295e0,0xc875e0,0x4ecba0,0xe0a052,0x52e0c8,0xe0e052,0xffffff];
       const atomGroup  = new THREE.Group();
       const bondGroup  = new THREE.Group();
 
@@ -180,15 +192,13 @@
         m.position.copy(pos);
         atomGroup.add(m);
       });
-
       for (let i = 0; i < atomPositions.length; i++) {
         for (let j = i + 1; j < atomPositions.length; j++) {
           const a = atomPositions[i], b = atomPositions[j];
           if (a.distanceTo(b) < 0.28) {
             const mid = a.clone().add(b).multiplyScalar(0.5);
-            const len = a.distanceTo(b);
             const bm = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.004, 0.004, len, 6),
+              new THREE.CylinderGeometry(0.004, 0.004, a.distanceTo(b), 6),
               new THREE.MeshPhongMaterial({ color: 0x666666 })
             );
             bm.position.copy(mid);
@@ -200,55 +210,40 @@
       moleculeGroup.add(atomGroup, bondGroup);
 
       function applyMoleculeState() {
-        const s = appState;
-        atomGroup.visible    = s.layers.protein.atoms;
-        bondGroup.visible    = s.layers.protein.bonds;
-        backboneMesh.visible = s.layers.protein.cartoon;
-        const mat = backboneMesh.material;
-        mat.opacity = s.opacity;
-        atomGroup.children.forEach(m => { m.material.opacity = s.opacity; m.material.transparent = s.opacity < 1; });
-        bondGroup.children.forEach(m => { m.material.opacity = s.opacity; m.material.transparent = s.opacity < 1; });
+        atomGroup.visible    = appState.layers.protein.atoms;
+        bondGroup.visible    = appState.layers.protein.bonds;
+        backboneMesh.visible = appState.layers.protein.cartoon;
       }
       applyMoleculeState();
 
-      // ─── MolecularUIPanel class ────────────────────────────────────────────────
+      // -- MolecularUIPanel ---------------------------------------------------------
       class MolecularUIPanel {
-        constructor(mockController, sceneRef) {
-          this.controller = mockController;
-          this.scene      = sceneRef;
+        constructor(controller, sceneRef) {
+          this.controller    = controller;
+          this.scene         = sceneRef;
           this.interactables = [];
+          this.layerEyeButtons = {};
+          this.frameSliderUpdate = null;
 
           this.root = makeBlock({
-            width:             PANEL_W,
-            height:            PANEL_H,
-            padding:           PAD,
-            borderRadius:      0.012,
-            backgroundColor:   C.panelBg,
-            backgroundOpacity: 0.96,
-            fontFamily:        FONT_JSON,
-            fontTexture:       FONT_PNG,
-            contentDirection:  "column",
-            justifyContent:    "start",
-            alignItems:        "center",
+            width: PANEL_W, height: PANEL_H,
+            padding: PAD,
+            borderRadius: 0.012,
+            backgroundColor: C.panelBg, backgroundOpacity: 0.96,
+            fontFamily: FONT_JSON, fontTexture: FONT_PNG,
+            contentDirection: "column",
+            justifyContent: "start",
+            alignItems: "center",
           });
-
-          // refs updated by methods
-          this.infoText         = null;
-          this.frameValueText   = null;
-          this.speedValueText   = null;
-          this.opacityValueText = null;
-          this.cartoonUnlocked  = false;
-          this.reprActiveIndex  = 1; // ball-stick default
-          this.reprSegButtons   = [];
-          this.layerEyeButtons  = {}; // keyed by "layer:type"
         }
 
-        // ── Layout primitives ─────────────────────────────────────────────────
+        // -- Primitives ----------------------------------------------------------
 
         _divider() {
           this.root.add(makeBlock({
             width: INNER_W * 0.94, height: 0.001, padding: 0,
-            backgroundColor: C.border, backgroundOpacity: 1, margin: 0.004,
+            backgroundColor: C.border, backgroundOpacity: 1,
+            margin: DIVIDER_M,
           }));
         }
 
@@ -262,127 +257,47 @@
           this.root.add(row);
         }
 
-        // Segmented control row  label | [btn] [btn] [btn]
-        _segmentedRow(label, options, initialIndex) {
-          let activeIndex = initialIndex;
-
-          const LABEL_W = INNER_W * 0.28;
-          const BTNS_W  = INNER_W * 0.68;
-          const btnGap  = 0.003;
-          const btnW    = (BTNS_W - btnGap * (options.length - 1)) / options.length;
-
-          const row = makeBlock({
-            width: INNER_W, height: ROW_H, padding: 0,
-            contentDirection: "row", alignItems: "center",
-            backgroundOpacity: 0, margin: 0.002,
-          });
-
-          const labelBlock = makeBlock({
-            width: LABEL_W, height: ROW_H, padding: 0,
-            justifyContent: "start", alignItems: "center", backgroundOpacity: 0,
-          });
-          labelBlock.add(makeText(label, { fontSize: FS_BODY, fontColor: C.textDim }));
-          row.add(labelBlock);
-
-          const btnsBlock = makeBlock({
-            width: BTNS_W, height: ROW_H, padding: 0,
-            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
-            backgroundOpacity: 0,
-          });
-
-          const btns = [];
-
-          const render = () => {
-            btns.forEach(({ btn, text }, i) => {
-              const isActive  = i === activeIndex;
-              btn.set({
-                backgroundColor:   isActive ? C.accent    : C.btnOff,
-                backgroundOpacity: isActive ? 0.95        : 0.7,
-              });
-              text.set({ fontColor: isActive ? C.white : C.textDim });
-            });
-          };
-
-          options.forEach((opt, i) => {
-            const btn = makeBlock({
-              width: btnW, height: BTN_H, borderRadius: 0.005, padding: 0,
-              justifyContent: "center", alignItems: "center",
-            });
-            const text = makeText(opt.label, { fontSize: FS_BTN });
-            btn.add(text);
-            btn.userData = {
-              hover:   () => { if (i === activeIndex) return; btn.set({ backgroundColor: C.hover, backgroundOpacity: 0.9 }); },
-              unhover: () => render(),
-              click:   () => {
-                if (i === activeIndex) return;
-                activeIndex = i;
-                render();
-                opt.onSelect();
-              },
-            };
-            btns.push({ btn, text });
-            this.interactables.push({ block: btn, onSelect: () => btn.userData.click() });
-            btnsBlock.add(btn);
-          });
-
-          row.add(btnsBlock);
-          this.root.add(row);
-          render();
-          return btns; // return so caller can hold refs
-        }
-
-        // Toggle row  label | [OFF  ON]
-        _toggleRow(label, initialValue, onChange) {
-          let current = initialValue;
-          const LABEL_W = INNER_W * 0.60;
-          const row = makeBlock({
-            width: INNER_W, height: ROW_H, padding: 0,
-            contentDirection: "row", justifyContent: "start", alignItems: "center",
-            backgroundOpacity: 0, margin: 0.002,
-          });
-          const labelBlock = makeBlock({
-            width: LABEL_W, height: ROW_H, padding: 0,
-            justifyContent: "start", alignItems: "center", backgroundOpacity: 0,
-          });
-          labelBlock.add(makeText(label, { fontSize: FS_BODY, fontColor: C.textMain }));
-          row.add(labelBlock);
-
-          const toggle = makeBlock({
-            width: 0.044, height: 0.022, borderRadius: 0.011, padding: 0,
+        // A full-width button with properly centered text.
+        // Key insight: padding drives centering, not height alone.
+        _fullWidthBtn(label, bgColor, textColor, onClick) {
+          const btn = makeBlock({
+            width: INNER_W * 0.8,
+            height: 0.032,
+            // Don't set explicit height — let vertical padding define it.
+            // This is the most reliable way to center text in three-mesh-ui.
+            padding: BTN_PAD,
+            borderRadius: 0.005,
+            backgroundColor: bgColor, backgroundOpacity: 0.85,
             justifyContent: "center", alignItems: "center",
+            margin: 0.002,
           });
-          const indicator = makeText(current ? "ON" : "OFF", { fontSize: FS_MONO });
-
-          const refresh = () => {
-            toggle.set({ backgroundColor: current ? C.accent : C.btnOff, backgroundOpacity: 0.9 });
-            indicator.set({ fontColor: current ? C.white : C.textDim, content: current ? "ON" : "OFF" });
+          const text = makeText(label, { fontSize: FS_BTN, fontColor: textColor });
+          btn.add(text);
+          btn.userData = {
+            hover:   () => btn.set({ backgroundOpacity: 1.0 }),
+            unhover: () => btn.set({ backgroundOpacity: 0.85 }),
+            click:   onClick,
           };
-          toggle.add(indicator);
-          refresh();
-
-          toggle.userData = {
-            hover:   () => toggle.set({ backgroundOpacity: 1.0 }),
-            unhover: () => refresh(),
-            click:   () => { current = !current; refresh(); onChange(current); },
-          };
-          this.interactables.push({ block: toggle, onSelect: () => toggle.userData.click() });
-          row.add(toggle);
-          this.root.add(row);
-          return toggle;
+          this.interactables.push({ block: btn, onSelect: () => btn.userData.click() });
+          this.root.add(btn);
+          return { btn, text };
         }
 
-        // Ghost button row — N equal buttons
+        // N equal-width ghost buttons in a row — text centered via padding.
         _buttonRow(buttons, rowMargin = 0.002) {
-          const btnGap = 0.003;
-          const btnW   = (INNER_W - btnGap * (buttons.length - 1)) / buttons.length;
+          const GAP  = 0.003;
+          const btnW = (INNER_W - GAP * (buttons.length - 1)) * 0.92 / buttons.length;
           const row = makeBlock({
-            width: INNER_W, height: BTN_H, padding: 0,
-            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
+            width: INNER_W * 0.9, height: BTN_H , padding: 0,
+            contentDirection: "row", justifyContent: "space-around", alignItems: "center",
             backgroundOpacity: 0, margin: rowMargin,
           });
           buttons.forEach(({ label, onSelect }) => {
             const btn = makeBlock({
-              width: btnW, height: BTN_H, borderRadius: 0.005, padding: 0,
+              width: btnW * 0.9,
+              height: BTN_H * 0.9,
+              // padding: BTN_PAD,   // symmetric padding → true vertical center
+              borderRadius: 0.005,
               backgroundColor: C.btnOff, backgroundOpacity: 0.8,
               justifyContent: "center", alignItems: "center",
             });
@@ -407,15 +322,92 @@
           this.root.add(row);
         }
 
-        // Slider row  label | [====●====] | value
-        _sliderRow(label, min, max, initial, step, onChange) {
-          let value = initial;
-          const LABEL_W = INNER_W * 0.28;
-          const TRACK_W = INNER_W * 0.50;
-          const VAL_W   = INNER_W * 0.16;
+        // label [opt1] [opt2] [opt3]
+        // label block is 20% wide, buttons share 76%, with a 4% right margin.
+        // This shifts the whole row slightly left so the label sits close to the left
+        // edge and the buttons have breathing room on the right.
+        _segmentedRow(label, options, initialIndex) {
+          let activeIndex = initialIndex;
+
+          const LABEL_W = INNER_W * 0.12;  // compact label — was 0.28
+          const GAP_MID = INNER_W * 0.01;  // gap between label and buttons
+          const BTNS_W  = INNER_W * 0.78;  // buttons take most of the width
+          const btnGap  = 0.001;
+          const btnW    = (BTNS_W - btnGap * (options.length - 1)) / options.length;
 
           const row = makeBlock({
-            width: INNER_W, height: ROW_H, padding: 0,
+            width: INNER_W * 0.92, height: ROW_H, padding: 0,
+            contentDirection: "row", alignItems: "center",
+            backgroundOpacity: 0, margin: 0.002,
+          });
+
+          // Label - left-aligned, compact
+          const labelBlock = makeBlock({
+            width: LABEL_W, height: ROW_H, padding: 0,
+            justifyContent: "start", alignItems: "center", backgroundOpacity: 0,
+          });
+          labelBlock.add(makeText(label, { fontSize: FS_BODY, fontColor: C.textDim }));
+          row.add(labelBlock);
+
+          // Gap spacer
+          row.add(makeBlock({ width: GAP_MID, height: ROW_H, padding: 0, backgroundOpacity: 0 }));
+
+          const btnsBlock = makeBlock({
+            width: BTNS_W, height: ROW_H, padding: 0,
+            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
+            backgroundOpacity: 0,
+          });
+
+          const btns = [];
+          const render = () => {
+            btns.forEach(({ btn, text }, i) => {
+              const isActive = i === activeIndex;
+              btn.set({
+                backgroundColor:   isActive ? C.accent : C.btnOff,
+                backgroundOpacity: isActive ? 0.95    : 0.7,
+              });
+              text.set({ fontColor: isActive ? C.white : C.textDim });
+            });
+          };
+
+          options.forEach((opt, i) => {
+            const btn = makeBlock({
+              width: btnW,
+              padding: BTN_PAD,   // ← centering fix
+              borderRadius: 0.005,
+              justifyContent: "center", alignItems: "center",
+            });
+            const text = makeText(opt.label, { fontSize: FS_BTN });
+            btn.add(text);
+            btn.userData = {
+              hover:   () => { if (i === activeIndex) return; btn.set({ backgroundColor: C.hover, backgroundOpacity: 0.9 }); },
+              unhover: () => render(),
+              click:   () => { if (i === activeIndex) return; activeIndex = i; render(); opt.onSelect(); },
+            };
+            btns.push({ btn, text });
+            this.interactables.push({ block: btn, onSelect: () => btn.userData.click() });
+            btnsBlock.add(btn);
+          });
+
+          row.add(btnsBlock);
+          this.root.add(row);
+          render();
+          return btns;
+        }
+
+        // Slider: label | [===●===] | value
+        // Fix: handle and bar share the same parent container whose height = handle height,
+        // so they share the same vertical center and the handle sits ON the bar.
+        _sliderRow(label, min, max, initial, step, onChange) {
+          let value = initial;
+          const LABEL_W    = INNER_W * 0.24;
+          const TRACK_W    = INNER_W * 0.54;
+          const VAL_W      = INNER_W * 0.16;
+          const HANDLE_H   = 0.018;  // slightly smaller than before
+          const BAR_H      = 0.004;
+
+          const row = makeBlock({
+            width: INNER_W*0.92, height: ROW_H, padding: 0,
             contentDirection: "row", alignItems: "center",
             backgroundOpacity: 0, margin: 0.002,
           });
@@ -427,24 +419,33 @@
           labelBlock.add(makeText(label, { fontSize: FS_BODY, fontColor: C.textDim }));
           row.add(labelBlock);
 
-          const track = makeBlock({
-            width: TRACK_W, height: 0.005, padding: 0,
+          // Container: same height as handle → layout centers both bar and handle
+          // at the same point. Bar is a child of container (centered), handle is too.
+          const trackContainer = makeBlock({
+            width: TRACK_W, height: HANDLE_H, padding: 0,
+            backgroundOpacity: 0,
+            justifyContent: "center", alignItems: "center",
+          });
+          const bar = makeBlock({
+            width: TRACK_W, height: BAR_H, padding: 0,
             backgroundColor: C.border, backgroundOpacity: 1,
-            justifyContent: "start", alignItems: "center",
           });
           const handle = makeBlock({
-            width: 0.013, height: 0.022, borderRadius: 0.003, padding: 0,
+            width: 0.011, height: HANDLE_H, borderRadius: 0.003, padding: 0,
             backgroundColor: C.accent, backgroundOpacity: 1,
           });
-          track.add(handle);
-          row.add(track);
+          // Both bar and handle are siblings inside trackContainer.
+          // handle.position.x is set manually to move it along the bar.
+          trackContainer.add(bar);
+          trackContainer.add(handle);
+          row.add(trackContainer);
 
-          const valText = makeText(initial.toFixed(step < 1 ? 1 : 0), {
-            fontSize: FS_MONO, fontColor: C.textAccent
-          });
           const valBlock = makeBlock({
             width: VAL_W, height: ROW_H, padding: 0,
             justifyContent: "center", alignItems: "center", backgroundOpacity: 0,
+          });
+          const valText = makeText(initial.toFixed(step < 1 ? 1 : 0), {
+            fontSize: FS_MONO, fontColor: C.textAccent,
           });
           valBlock.add(valText);
           row.add(valBlock);
@@ -457,59 +458,66 @@
           updateUI();
 
           handle.userData = {
-            isDragging: false,
             hover:   () => handle.set({ backgroundColor: C.accentHover }),
             unhover: () => handle.set({ backgroundColor: C.accent }),
-            click:   () => { handle.userData.isDragging = true; },
-            release: () => { handle.userData.isDragging = false; },
-            drag:    (dx) => {
-              const t  = THREE.MathUtils.clamp((handle.position.x + dx) / TRACK_W + 0.5, 0, 1);
-              value    = min + t * (max - min);
-              // snap to step
-              value    = Math.round(value / step) * step;
+            click:   () => {},
+            release: () => {},
+            drag: (dx) => {
+              const t = THREE.MathUtils.clamp((handle.position.x + dx) / TRACK_W + 0.5, 0, 1);
+              value = Math.round((min + t * (max - min)) / step) * step;
               updateUI();
               onChange(value);
             },
           };
-          this.interactables.push({ block: handle, onSelect: () => handle.userData.click() });
+          this.interactables.push({ block: handle, onSelect: () => {} });
           this.root.add(row);
           return { handle, updateValue: (v) => { value = v; updateUI(); } };
         }
 
-        // Inline eye toggle button  [👁 / 👁‍🗨]  label
+        // Eye row: [on]/[--] button | gap | label text (left-aligned)
+        // Fix (c): tight gap, label immediately after button, padding-driven centering.
         _eyeRow(indent, label, layerKey, typeKey, initial, onToggle) {
-          const ROW_INDENT = indent ? INNER_W * 0.06 : 0;
-          const CONTENT_W  = INNER_W - ROW_INDENT;
+          const INDENT_W = indent ? INNER_W * 0.055 : 0; 
+          const EYE_W    = 0.052;
+          const GAP_W    = 0.005;  // tight gap between button and label
+          const LABEL_W  = INNER_W - INDENT_W - EYE_W - GAP_W;
+
           const row = makeBlock({
-            width: INNER_W, height: 0.028, padding: 0,
+            width: INNER_W * 0.85, height: 0.028, padding: 0,
             contentDirection: "row", alignItems: "center",
-            backgroundOpacity: 0, margin: 0.001,
+            backgroundOpacity: 0, margin: 0.0015,
           });
+
           if (indent) {
-            row.add(makeBlock({ width: ROW_INDENT, height: 0.028, padding: 0, backgroundOpacity: 0 }));
+            row.add(makeBlock({ width: INDENT_W, height: 0.028, padding: 0, backgroundOpacity: 0 }));
           }
 
           let active = initial;
+
+          // Padding-driven centering for [on]/[--]
           const eyeBtn = makeBlock({
-            width: 0.05, height: 0.022, borderRadius: 0.004, padding: 0.001,
+            width: EYE_W,
+            padding: EYE_PAD,   // ← symmetric padding → true center
+            borderRadius: 0.004,
             backgroundColor: C.btnOff, backgroundOpacity: 0.8,
             justifyContent: "center", alignItems: "center",
           });
-          const eyeText = makeText(active ? "[ on ]" : "[--]", {
-            fontSize: 0.012,
-            fontColor: active ? C.textAccent : C.textDim,
+          const eyeText = makeText(active ? "[on]" : "[--]", {
+            fontSize: FS_EYE,
+            fontColor: active ? C.accent : C.textDim,
           });
+          eyeBtn.add(eyeText);
+
           const refreshEye = () => {
             eyeText.set({
-              content: active ? "[ on ]" : "[--]",
+              content: active ? "[on]" : "[--]",
               fontColor: active ? C.accent : C.textDim,
             });
             eyeBtn.set({
-              backgroundColor: active ? C.accent : C.btnOff,
-              backgroundOpacity: active ? 0.25 : 0.7,
+              backgroundColor:   active ? C.accent : C.btnOff,
+              backgroundOpacity: active ? 0.25    : 0.7,
             });
           };
-          eyeBtn.add(eyeText);
           refreshEye();
 
           eyeBtn.userData = {
@@ -518,34 +526,87 @@
             click:   () => { active = !active; refreshEye(); onToggle(active); },
           };
 
+          // Tight gap block
+          const gapBlock = makeBlock({ width: GAP_W, height: 0.028, padding: 0, backgroundOpacity: 0 });
+
+          // Label — left-aligned, no extra left padding (the gap block handles spacing)
           const labelBlock = makeBlock({
-            width: CONTENT_W - 0.044, height: 0.028, padding: 0,
+            width: LABEL_W, height: 0.028, padding: 0,
             justifyContent: "start", alignItems: "center", backgroundOpacity: 0,
           });
           labelBlock.add(makeText(label, {
-            fontSize: indent ? FS_LABEL + 0.001 : FS_BODY,
+            fontSize: indent ? FS_LABEL + 0.002 : FS_BODY,
             fontColor: indent ? C.textDim : C.textMain,
           }));
 
-          row.add(eyeBtn, labelBlock);
+          row.add(eyeBtn, gapBlock, labelBlock);
           this.root.add(row);
           this.interactables.push({ block: eyeBtn, onSelect: () => eyeBtn.userData.click() });
 
-          const storageKey = `${layerKey}:${typeKey}`;
-          this.layerEyeButtons[storageKey] = { eyeBtn, eyeText, refreshEye, getActive: () => active, setActive: (v) => { active = v; refreshEye(); } };
+          this.layerEyeButtons[`${layerKey}:${typeKey}`] = {
+            setActive: (v) => { active = v; refreshEye(); },
+            getActive: () => active,
+          };
           return eyeBtn;
         }
 
-        // ── Panel sections ────────────────────────────────────────────────────
+        // -- Panel sections --------------------------------------------------------
 
         _buildHeader() {
-          const row = makeBlock({
-            width: INNER_W, height: 0.030, padding: 0,
-            contentDirection: "row", justifyContent: "center", alignItems: "center",
+          // Refresh button — top-right corner of the header row
+          const headerRow = makeBlock({
+            width: INNER_W, height: 0.032, padding: 0,
+            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
             backgroundOpacity: 0, margin: 0.003,
           });
-          row.add(makeText("MolecularVR", { fontSize: 0.013, fontColor: C.textAccent }));
-          this.root.add(row);
+
+          // Title (takes most of the space)
+          const titleBlock = makeBlock({
+            width: INNER_W - 0.050, height: 0.032, padding: 0,
+            justifyContent: "center", alignItems: "center", backgroundOpacity: 0,
+          });
+          titleBlock.add(makeText("MolecularVR", { fontSize: 0.0135, fontColor: C.textAccent }));
+
+          // Refresh button — compact, top-right — rescues collapsed/broken layouts
+          const refreshBtn = makeBlock({
+            width: 0.05,
+            height: 0.024,
+            padding: 0.002,
+            borderRadius: 0.004,
+            backgroundColor: C.btnOff, backgroundOpacity: 0.7,
+            justifyContent: "center", alignItems: "center",
+          });
+          const refreshText = makeText("Reset", { fontSize: 0.01, fontColor: C.textDim });
+          refreshBtn.add(refreshText);
+          refreshBtn.userData = {
+            hover:   () => refreshBtn.set({ backgroundOpacity: 1.0, backgroundColor: C.hover }),
+            unhover: () => refreshBtn.set({ backgroundOpacity: 0.7, backgroundColor: C.btnOff }),
+            click:   () => {
+              log("Rebuilding UI...");
+              // Destroy and rebuild the panel in-place
+              this.root.parent?.remove(this.root);
+              this.interactables = [];
+              this.layerEyeButtons = {};
+              this.frameSliderUpdate = null;
+              this.root = makeBlock({
+                width: PANEL_W, height: PANEL_H,
+                padding: PAD,
+                borderRadius: 0.012,
+                backgroundColor: C.panelBg, backgroundOpacity: 0.96,
+                fontFamily: FONT_JSON, fontTexture: FONT_PNG,
+                contentDirection: "column",
+                justifyContent: "start",
+                alignItems: "center",
+              });
+              this.build();
+              this.placeOnCamera(camera);
+              log("UI rebuilt");
+            },
+          };
+          this.interactables.push({ block: refreshBtn, onSelect: () => refreshBtn.userData.click() });
+
+          headerRow.add(titleBlock, refreshBtn);
+          this.root.add(headerRow);
 
           const sub = makeBlock({
             width: INNER_W, height: 0.018, padding: 0,
@@ -560,9 +621,12 @@
         _buildLoadSection() {
           this._sectionLabel("LOAD STRUCTURE");
 
-          // Topology drop zone
+          // Both drop zones: padding-driven height so text centers reliably
           const topoZone = makeBlock({
-            width: INNER_W, height: ROW_H + 0.004, borderRadius: 0.006, padding: 0,
+            width: INNER_W * 0.8,
+            height: 0.032,  // explicit height is optional — padding can drive it — but this makes the hit area more predictable
+            padding: BTN_PAD,
+            borderRadius: 0.006,
             backgroundColor: C.sectionBg, backgroundOpacity: 0.9,
             justifyContent: "center", alignItems: "center",
             margin: 0.002,
@@ -572,14 +636,16 @@
           topoZone.userData = {
             hover:   () => topoZone.set({ backgroundColor: C.hover }),
             unhover: () => topoZone.set({ backgroundColor: C.sectionBg }),
-            click:   () => { this.controller.selectTopology(); },
+            click:   () => this.controller.selectTopology(),
           };
           this.interactables.push({ block: topoZone, onSelect: () => topoZone.userData.click() });
           this.root.add(topoZone);
 
-          // Trajectory drop zone
           const trajZone = makeBlock({
-            width: INNER_W, height: ROW_H + 0.004, borderRadius: 0.006, padding: 0,
+            width: INNER_W * 0.8,
+            height: 0.032,
+            padding: BTN_PAD,
+            borderRadius: 0.006,
             backgroundColor: C.sectionBg, backgroundOpacity: 0.9,
             justifyContent: "center", alignItems: "center",
             margin: 0.002,
@@ -589,87 +655,63 @@
           trajZone.userData = {
             hover:   () => trajZone.set({ backgroundColor: C.hover }),
             unhover: () => trajZone.set({ backgroundColor: C.sectionBg }),
-            click:   () => { this.controller.selectTrajectory(); },
+            click:   () => this.controller.selectTrajectory(),
           };
           this.interactables.push({ block: trajZone, onSelect: () => trajZone.userData.click() });
           this.root.add(trajZone);
 
-          // Load button
-          this._buttonRow([{ label: "Load Molecule", onSelect: () => this.controller.loadMolecule() }], 0.003);
+          // Load Molecule — accent-colored, centered via padding
+          const { btn: loadBtn, text: loadText } = this._fullWidthBtn(
+            "Load Molecule", C.accent, C.white,
+            () => this.controller.loadMolecule()
+          );
+          // Override: load button uses accent not btnOff
+          loadBtn.set({ backgroundColor: C.accent });
+          loadBtn.userData.hover   = () => loadBtn.set({ backgroundOpacity: 1.0 });
+          loadBtn.userData.unhover = () => loadBtn.set({ backgroundOpacity: 0.85 });
         }
 
         _buildRepresentationSection() {
-          this._sectionLabel("REPRESENTATION");
-          this.reprSegButtons = this._segmentedRow("Mode", [
-            { label: "Spacefill", onSelect: () => this.controller.setRepresentation("spacefill") },
-            { label: "Ball+Stick", onSelect: () => this.controller.setRepresentation("ball-stick") },
-            { label: "Cartoon",   onSelect: () => this.controller.setRepresentation("cartoon") },
+          this._sectionLabel("REPRESENTATION MODE");
+          this._segmentedRow("Mode", [
+            { label: "Spacefill",  onSelect: () => this.controller.setRepresentation("spacefill") },
+            { label: "Ball+Stick",  onSelect: () => this.controller.setRepresentation("ball-stick") },
+            { label: "Cartoon",    onSelect: () => this.controller.setRepresentation("cartoon") },
           ], 1);
-
           this._segmentedRow("Color", [
-            { label: "CPK",      onSelect: () => this.controller.setColorScheme("cpk") },
-            { label: "Elemental",onSelect: () => this.controller.setColorScheme("elemental") },
-            { label: "Custom",   onSelect: () => this.controller.setColorScheme("custom") },
+            { label: "CPK",       onSelect: () => this.controller.setColorScheme("cpk") },
+            { label: "Elemental", onSelect: () => this.controller.setColorScheme("elemental") },
+            { label: "Custom",    onSelect: () => this.controller.setColorScheme("custom") },
           ], 0);
-
-          // Opacity slider
-          // this._sectionLabel("OPACITY");
-          // const { handle: opHandle, updateValue: updateOpacity } = this._sliderRow(
-          //   "Global", 0, 1, 1, 0.01, (v) => {
-          //     appState.opacity = v;
-          //     applyMoleculeState();
-          //     log(`Opacity → ${(v * 100).toFixed(0)}%`);
-          //   }
-          // );
-          // this.opacitySliderUpdate = updateOpacity;
         }
 
         _buildLayerSection() {
           this._sectionLabel("BY COMPONENT");
-
-          // One group per layer: master eye + label, then indented children
           const LAYERS = [
-            { key: "protein", label: "Protein",  hasCartoon: true  },
-            { key: "ligand",  label: "Ligand",   hasCartoon: false },
-            { key: "solvent", label: "Solvent",  hasCartoon: false },
+            { key: "protein", label: "Protein", hasCartoon: true  },
+            { key: "ligand",  label: "Ligand",  hasCartoon: false },
+            { key: "solvent", label: "Solvent", hasCartoon: false },
           ];
-
           LAYERS.forEach(({ key, label, hasCartoon }) => {
-            const layerState = appState.layers[key];
-
-            // Master eye row
-            this._eyeRow(false, label, key, "master", layerState.master, (v) => {
+            const s = appState.layers[key];
+            this._eyeRow(false, label, key, "master", s.master, (v) => {
               appState.layers[key].master = v;
-              // cascade to children
               ["atoms","bonds","cartoon"].forEach(t => {
-                const ref = this.layerEyeButtons[`${key}:${t}`];
-                if (ref) ref.setActive(v);
+                this.layerEyeButtons[`${key}:${t}`]?.setActive(v);
                 if (t !== "cartoon") appState.layers[key][t] = v;
               });
               applyMoleculeState();
-              log(`${label} master → ${v}`);
+              log(`${label} → ${v}`);
             });
-
-            // Atoms
-            this._eyeRow(true, "Atoms", key, "atoms", layerState.atoms, (v) => {
-              appState.layers[key].atoms = v;
-              applyMoleculeState();
-              log(`${label} atoms → ${v}`);
+            this._eyeRow(true, "Atoms", key, "atoms", s.atoms, (v) => {
+              appState.layers[key].atoms = v; applyMoleculeState(); log(`${label} atoms → ${v}`);
             });
-
-            // Bonds
-            this._eyeRow(true, "Bonds", key, "bonds", layerState.bonds, (v) => {
-              appState.layers[key].bonds = v;
-              applyMoleculeState();
-              log(`${label} bonds → ${v}`);
+            this._eyeRow(true, "Bonds", key, "bonds", s.bonds, (v) => {
+              appState.layers[key].bonds = v; applyMoleculeState(); log(`${label} bonds → ${v}`);
             });
-
-            // Cartoon (polymer layers only, hidden until unlockCartoon called)
             if (hasCartoon) {
-              this._eyeRow(true, "Cartoon", key, "cartoon", layerState.cartoon, (v) => {
-                appState.layers[key].cartoon = v;
-                applyMoleculeState();
-                log(`${label} cartoon → ${v}`);
+              this._eyeRow(true, "Cartoon", key, "cartoon", s.cartoon, (v) => {
+                appState.layers[key].cartoon = v; applyMoleculeState(); log(`${label} cartoon → ${v}`);
               });
             }
           });
@@ -678,48 +720,86 @@
         _buildTrajectorySection() {
           this._sectionLabel("TRAJECTORY");
 
+          // (f) Prev | Play/Pause | Next  - three equal buttons
           let trajInterval = null;
+          let isPlaying = false;
 
-          // Single play/pause toggle button — label flips when state changes
-          const playPauseBtnW = INNER_W;
-          const playPauseRow = makeBlock({
-            width: INNER_W, height: BTN_H, padding: 0,
-            contentDirection: "row", justifyContent: "center", alignItems: "center",
+          const BTN_GAP = 0.008;
+          const THREE_BTN_W = (INNER_W - BTN_GAP * 5) / 3;
+
+          const ctrlRow = makeBlock({
+            width: INNER_W * 0.9, height: BTN_H, padding: 0,
+            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
             backgroundOpacity: 0, margin: 0.002,
           });
-          const playPauseBtn = makeBlock({
-            width: INNER_W * 0.55, height: BTN_H, borderRadius: 0.005, padding: 0,
-            backgroundColor: C.accent, backgroundOpacity: 0.85,
-            justifyContent: "center", alignItems: "center",
-          });
-          const playPauseText = makeText("Play", { fontSize: FS_BTN, fontColor: C.white });
-          playPauseBtn.add(playPauseText);
 
-          playPauseBtn.userData = {
-            hover:   () => playPauseBtn.set({ backgroundOpacity: 1.0 }),
-            unhover: () => playPauseBtn.set({ backgroundOpacity: 0.85 }),
+          // Helper: make a trajectory control button
+          const makeTrajBtn = (label, bgColor) => {
+            const btn = makeBlock({
+              width: THREE_BTN_W,
+              padding: BTN_PAD,
+              borderRadius: 0.005,
+              backgroundColor: bgColor, backgroundOpacity: 0.85,
+              justifyContent: "center", alignItems: "center",
+            });
+            const text = makeText(label, { fontSize: FS_BTN, fontColor: C.white });
+            btn.add(text);
+            return { btn, text };
+          };
+
+          const { btn: prevBtn } = makeTrajBtn("Prev", C.btnOff);
+          prevBtn.userData = {
+            hover:   () => prevBtn.set({ backgroundOpacity: 1.0 }),
+            unhover: () => prevBtn.set({ backgroundOpacity: 0.85 }),
             click:   () => {
-              if (trajInterval) {
+              appState.trajectoryFrame = Math.max(0, appState.trajectoryFrame - 1);
+              this.controller.trajectorySeek(appState.trajectoryFrame);
+              this.frameSliderUpdate?.(appState.trajectoryFrame);
+            },
+          };
+          this.interactables.push({ block: prevBtn, onSelect: () => prevBtn.userData.click() });
+
+          const { btn: playBtn, text: playText } = makeTrajBtn("Play", C.accent);
+          playBtn.userData = {
+            hover:   () => playBtn.set({ backgroundOpacity: 1.0 }),
+            unhover: () => playBtn.set({ backgroundOpacity: 0.85 }),
+            click:   () => {
+              if (isPlaying) {
                 clearInterval(trajInterval);
                 trajInterval = null;
-                playPauseText.set({ content: "Play" });
-                playPauseBtn.set({ backgroundColor: C.accent });
-                log("Trajectory paused");
+                isPlaying = false;
+                playText.set({ content: "Play" });
+                playBtn.set({ backgroundColor: C.accent });
+                log("Paused");
               } else {
                 trajInterval = setInterval(() => {
                   appState.trajectoryFrame = (appState.trajectoryFrame + 1) % appState.totalFrames;
                   this.controller.trajectorySeek(appState.trajectoryFrame);
                   this.frameSliderUpdate?.(appState.trajectoryFrame);
                 }, 120);
-                playPauseText.set({ content: "Pause" });
-                playPauseBtn.set({ backgroundColor: C.danger });
-                log("Trajectory playing…");
+                isPlaying = true;
+                playText.set({ content: "Pause" });
+                playBtn.set({ backgroundColor: C.danger });
+                log("Playing…");
               }
             },
           };
-          this.interactables.push({ block: playPauseBtn, onSelect: () => playPauseBtn.userData.click() });
-          playPauseRow.add(playPauseBtn);
-          this.root.add(playPauseRow);
+          this.interactables.push({ block: playBtn, onSelect: () => playBtn.userData.click() });
+
+          const { btn: nextBtn } = makeTrajBtn("Next", C.btnOff);
+          nextBtn.userData = {
+            hover:   () => nextBtn.set({ backgroundOpacity: 1.0 }),
+            unhover: () => nextBtn.set({ backgroundOpacity: 0.85 }),
+            click:   () => {
+              appState.trajectoryFrame = Math.min(appState.totalFrames - 1, appState.trajectoryFrame + 1);
+              this.controller.trajectorySeek(appState.trajectoryFrame);
+              this.frameSliderUpdate?.(appState.trajectoryFrame);
+            },
+          };
+          this.interactables.push({ block: nextBtn, onSelect: () => nextBtn.userData.click() });
+
+          ctrlRow.add(prevBtn, playBtn, nextBtn);
+          this.root.add(ctrlRow);
 
           const { updateValue: updateFrame } = this._sliderRow(
             "Frame", 0, appState.totalFrames - 1, 0, 1, (v) => {
@@ -738,7 +818,7 @@
         _buildAtomInfoSection() {
           this._sectionLabel("ATOM INFO");
           const box = makeBlock({
-            width: INNER_W, height: 0.052, borderRadius: 0.006, padding: 0.006,
+            width: INNER_W * 0.9, height: 0.05, borderRadius: 0.006, padding: 0.006,
             backgroundColor: C.sectionBg, backgroundOpacity: 0.7,
             justifyContent: "center", alignItems: "center", margin: 0.002,
           });
@@ -750,13 +830,13 @@
         _buildActionsSection() {
           this._sectionLabel("ACTIONS");
           this._buttonRow([
-            { label: "Recenter",    onSelect: () => { moleculeGroup.position.set(-0.22, 0, 0); log("Recentered"); } },
-            { label: "Screenshot",  onSelect: () => { log("Screenshot →  [saved]"); } },
-            { label: "Share",       onSelect: () => { log("Share link copied"); } },
+            { label: "Recenter",   onSelect: () => { moleculeGroup.position.set(-0.22, 0, 0); log("Recentered"); } },
+            { label: "Screenshot", onSelect: () => { log("Screenshot [saved]"); } },
+            { label: "Share",      onSelect: () => { log("Share link copied"); } },
           ]);
         }
 
-        // ── Public API ────────────────────────────────────────────────────────
+        // -- Public API -------------------------------------------------------------
 
         build() {
           this._buildHeader();
@@ -776,15 +856,14 @@
 
         updateAtomInfo(index, atoms) {
           if (index === null || !atoms?.[index]) {
-            this.infoText.set({ content: "Select an atom", fontColor: C.textDim });
+            this.infoText?.set({ content: "Select an atom", fontColor: C.textDim });
             return;
           }
           const a = atoms[index];
-          const lines = [
-            `${a.element}  ${a.atomName}  Chain ${a.chainId}`,
-            `${a.residueName} ${a.residueSeq}   B ${a.bFactor.toFixed(1)}  Occ ${a.occupancy.toFixed(2)}`,
-          ];
-          this.infoText.set({ content: lines.join("\n"), fontColor: C.textAccent });
+          this.infoText?.set({
+            content: `${a.element}  ${a.atomName}  Chain ${a.chainId}\n${a.residueName} ${a.residueSeq}   B ${a.bFactor.toFixed(1)}  Occ ${a.occupancy.toFixed(2)}`,
+            fontColor: C.textAccent,
+          });
         }
 
         setStructureName(name) {
@@ -793,7 +872,7 @@
 
         placeOnCamera(cam) {
           cam.add(this.root);
-          this.root.position.set(0.4, 0.15, -1.00);
+          this.root.position.set(0.4, 0, -1.00);
           this.root.rotation.set(0, 0, 0);
         }
 
@@ -804,16 +883,15 @@
           return new Promise(resolve => {
             const check = () => {
               ThreeMeshUI.update();
-              if (ThreeMeshUI.FontLibrary?.loaded !== false) {
-                requestAnimationFrame(() => resolve());
-              } else { requestAnimationFrame(check); }
+              if (ThreeMeshUI.FontLibrary?.loaded !== false) requestAnimationFrame(() => resolve());
+              else requestAnimationFrame(check);
             };
             requestAnimationFrame(check);
           });
         }
       }
 
-      // ─── Mock controller ───────────────────────────────────────────────────────
+      // -- Mock controller -----------------------------------------------------------
       const mockController = {
         setRepresentation(mode) {
           appState.representation = mode;
@@ -823,34 +901,30 @@
           applyMoleculeState();
           log(`Representation -> ${mode}`);
         },
-        setColorScheme(scheme)  { appState.colorScheme = scheme; log(`Color → ${scheme}`); },
-        loadMolecule()    { log("Load Molecule clicked (mock)"); uiPanel.setStructureName("1UBQ.pdb"); },
-        selectTopology()  { log("Select topology file (mock)"); uiPanel.topoText.set({ content: "1UBQ.pdb  ✓", fontColor: C.textAccent }); },
-        selectTrajectory(){ log("Select trajectory file (mock)"); uiPanel.trajText.set({ content: "abeta_10ns.xtc  ✓", fontColor: C.textAccent }); },
-        trajectorySeek(f) { 
+        setColorScheme(scheme)   { appState.colorScheme = scheme; log(`Color -> ${scheme}`); },
+        loadMolecule()           { log("Load Molecule (mock)"); uiPanel.setStructureName("1UBQ.pdb"); },
+        selectTopology()         { log("Select topology (mock)"); uiPanel.topoText.set({ content: "1UBQ.pdb  ok", fontColor: C.textAccent }); },
+        selectTrajectory()       { log("Select trajectory (mock)"); uiPanel.trajText.set({ content: "abeta_10ns.xtc  ok", fontColor: C.textAccent }); },
+        trajectorySeek(f)        {
           moleculeGroup.rotation.y = f * 0.08;
           uiPanel.updateAtomInfo(f % DEMO_ATOMS.length, DEMO_ATOMS);
-          log(`Frame → ${f}`);
+          log(`Frame -> ${f}`);
         },
       };
 
-      // ─── Instantiate & build ───────────────────────────────────────────────────
+      // -- Build & warm-up -----------------------------------------------------------
       const uiPanel = new MolecularUIPanel(mockController, scene);
 
-      log("Waiting for fonts…");
+      log("Waiting for fonts...");
       await uiPanel.waitForFonts();
-      log("Fonts ready — building panel…");
+      log("Building panel...");
 
       uiPanel.build();
       uiPanel.placeOnCamera(camera);
       uiPanel.hide();
 
-      // Layout warmup — wait until block sizes stabilise
       await new Promise(resolve => {
-        let lastSnap = "";
-        let stableCount = 0;
-        let frameCount = 0;
-
+        let lastSnap = "", stableCount = 0, frameCount = 0;
         const step = () => {
           ThreeMeshUI.update();
           renderer.render(scene, camera);
@@ -858,21 +932,19 @@
           uiPanel.root.traverse(obj => {
             if (obj.isBlock) snap += `${obj.size?.x?.toFixed(4)}-${obj.size?.y?.toFixed(4)}|`;
           });
-          if (snap === lastSnap && frameCount > 4) {
-            stableCount++;
-            if (stableCount >= 4) { resolve(); return; }
-          } else { stableCount = 0; lastSnap = snap; }
+          if (snap === lastSnap && frameCount > 4) { stableCount++; if (stableCount >= 4) { resolve(); return; } }
+          else { stableCount = 0; lastSnap = snap; }
           frameCount++;
-          if (frameCount > 150) { console.warn("Layout warmup timeout"); resolve(); return; }
+          if (frameCount > 180) { console.warn("Layout warmup timeout"); resolve(); return; }
           requestAnimationFrame(step);
         };
         requestAnimationFrame(step);
       });
 
       uiPanel.show();
-      log("Ready — click buttons · drag to orbit");
+      log("Ready");
 
-      // ─── Mouse raycasting (hover + click) ─────────────────────────────────────
+      // -- Mouse interaction ---------------------------------------------------------
       const devRaycaster = new THREE.Raycaster();
       const devMouse     = new THREE.Vector2();
       let lastHovered = null;
@@ -914,7 +986,7 @@
         }
         if (lastHovered && lastHovered !== current) { lastHovered.userData?.unhover?.(); lastHovered = null; }
         if (current) { current.userData?.hover?.(); lastHovered = current; canvas.style.cursor = "pointer"; }
-        else { canvas.style.cursor = "default"; }
+        else canvas.style.cursor = "default";
       });
 
       canvas.addEventListener("mousedown", (e) => {
@@ -922,16 +994,14 @@
         if (hits.length > 0) {
           const found = findInteractable(hits[0].object);
           if (found?.block?.userData?.drag) {
-            isDragging = true;
-            dragTarget = found.block;
-            dragStartX = e.clientX;
+            isDragging = true; dragTarget = found.block; dragStartX = e.clientX;
             e.stopPropagation();
           }
         }
       });
 
       canvas.addEventListener("mouseup", () => {
-        if (isDragging && dragTarget) { dragTarget.userData?.release?.(); }
+        if (isDragging && dragTarget) dragTarget.userData?.release?.();
         isDragging = false; dragTarget = null;
       });
 
@@ -944,17 +1014,17 @@
         }
       });
 
-      // Cube click → cycle demo atoms
+      // Click atom spheres to show info
       const cubeRaycaster = new THREE.Raycaster();
-      let cubeClickIndex = null;
+      let atomClickIndex = null;
       canvas.addEventListener("click", (e) => {
         devMouse.x =  (e.clientX / window.innerWidth)  * 2 - 1;
         devMouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
         cubeRaycaster.setFromCamera(devMouse, camera);
         const hits = cubeRaycaster.intersectObjects(atomGroup.children);
         if (hits.length > 0) {
-          cubeClickIndex = cubeClickIndex === null ? 0 : (cubeClickIndex + 1) % DEMO_ATOMS.length;
-          uiPanel.updateAtomInfo(cubeClickIndex, DEMO_ATOMS);
+          atomClickIndex = atomClickIndex === null ? 0 : (atomClickIndex + 1) % DEMO_ATOMS.length;
+          uiPanel.updateAtomInfo(atomClickIndex, DEMO_ATOMS);
         }
       });
 
@@ -964,7 +1034,6 @@
         renderer.setSize(window.innerWidth, window.innerHeight);
       });
 
-      // ─── Render loop ───────────────────────────────────────────────────────────
       renderer.setAnimationLoop(() => {
         controls.update();
         ThreeMeshUI.update();
