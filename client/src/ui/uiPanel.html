@@ -71,9 +71,9 @@
         /* ====================== THEME ================================= */
 
         const THEME = {
-            panelWidth: 0.38,
-            contentWidth: 0.30,
-
+            panelWidth: 0.34,
+            cardWidth: 0.30,
+            contentWidth: 0.284,  // panelWidth minus horizontal padding (0.01 * 2)
             colors: {
                 background: new THREE.Color(0x121413),
                 card: new THREE.Color(0x1a1c1b),
@@ -100,9 +100,9 @@
 
             buttonHeight: 0.042,
             buttonPadding: 0.006,
-            chipHeight: 0.035,
+            chipHeight: 0.032,
             cardSpacing: 0.004,
-            chipGap: 0.005,
+            chipGap: 0.004,
         };
 
         /* ==================== HELPERS ==================================== */
@@ -184,7 +184,7 @@
 
             createCard(title) {
                 const card = makeBlock({
-                    width: THEME.contentWidth,
+                    width: THEME.cardWidth,
                     padding: 0.008,
                     margin: 0.004,
                     borderRadius: THEME.radius.card,
@@ -192,7 +192,7 @@
                     backgroundOpacity: 0.92,
                     contentDirection: "column",
                     justifyContent: "start",
-                    alignItems: "stretch",
+                    alignItems: "center",
                 });
 
                 const header = makeText(title, {
@@ -207,7 +207,7 @@
             createHeader() {
                 const block = makeBlock({
                     width: THEME.contentWidth,
-                    padding: 0.005,
+                    padding: 0.02,
                     backgroundOpacity: 0,
                     justifyContent: "center",
                     alignItems: "center",
@@ -274,7 +274,7 @@
 
             createChip(label, active = false) {
                 // Chips are smaller buttons used for toggles and filters such as CPK, ATMOS, etc.
-                return this.createButton(label, { width: 0.070, height: THEME.chipHeight, active });
+                return this.createButton(label, { width: 0.065, height: THEME.chipHeight, active });
             }
 
             createButtonRow(labels) {
@@ -301,14 +301,14 @@
                     width: THEME.contentWidth,
                     backgroundOpacity: 0,
                     contentDirection: "row",
-                    justifyContent: "space-between",
+                    justifyContent: "space-around",
                     alignItems: "center",
                 });
 
                 const widths = {
                     CPK: 0.06,
-                    ELEMENTAL: 0.12,
-                    CUSTOM: 0.09
+                    ELEMENTAL: 0.1,
+                    CUSTOM: 0.09,
                 };
 
                 options.forEach((label, index) => {
@@ -316,7 +316,6 @@
                         width: widths[label] ?? 0.09,
                         active: index === 0,
                     });
-
                     row.add(button);
                 });
 
@@ -324,13 +323,14 @@
             }
 
             createSegmentedGrid(options) {
-                // for rendering modes - only one can be active at a time, but arranged in a 2x2 grid instead of a single row
+                const buttonWidth = (THEME.contentWidth - 0.006) / 2;
+
                 const container = makeBlock({
                     width: THEME.contentWidth,
                     backgroundOpacity: 0,
                     contentDirection: "column",
                     justifyContent: "start",
-                    alignItems: "center"
+                    alignItems: "center",
                 });
 
                 for (let index = 0; index < options.length; index += 2) {
@@ -339,16 +339,15 @@
                         backgroundOpacity: 0,
                         contentDirection: "row",
                         justifyContent: "space-between",
-                        alignItems: "center"
+                        alignItems: "center",
                     });
 
                     for (let offset = 0; offset < 2; offset++) {
                         const label = options[index + offset];
-
-                        const { button } =
-                            this.createButton(
-                                label, { width: 0.145, active: label === "BALL+STICK" }
-                            );
+                        const { button } = this.createButton(label, {
+                            width: buttonWidth,
+                            active: label === "BALL+STICK",
+                        });
                         row.add(button);
                     }
                     container.add(row);
@@ -356,26 +355,16 @@
                 return container;
             }
 
-            createDivider() {
-                return makeBlock({
-                    width: THEME.contentWidth,
-                    height: 0.002,
-                    margin: 0.004,
-                    backgroundColor: THEME.colors.border,
-                    backgroundOpacity: 0.6
-                });
-            }
-
             createComponentGroup(name, enabled, chipLabels) {
 
                 const container = makeBlock({
                     width: THEME.contentWidth,
-                    padding: 0.005,
+                    padding: 0.001,
                     margin: 0.003,
                     backgroundOpacity: 0,
                     contentDirection: "column",
                     justifyContent: "start",
-                    alignItems: "stretch"
+                    alignItems: "center",
                 });
 
                 const headerRow = makeBlock({
@@ -388,32 +377,24 @@
                 });
 
                 const nameBlock = makeBlock({
-                    width: 0.21,
+                    width: 0.2,
                     height: 0.04,
+                    padding: 0.005,
                     backgroundOpacity: 0,
                     justifyContent: "center",
-                    textAlign: "left"
+                    textAlign: "left",
                 });
 
-                const nameText =
-                    makeText(
-                        name.toUpperCase(),
-                        {
-                            fontSize: THEME.font.body,
-                            fontColor: THEME.colors.text
-                        }
-                    );
+                const nameText = makeText(name.toUpperCase(), {
+                    fontSize: THEME.font.body,
+                    fontColor: THEME.colors.text,
+                });
 
-                const { button: toggleButton } =
-                    this.createButton(
-                        enabled ? "ON" : "OFF",
-                        {
-                            width: 0.070,
-                            height: 0.030,
-                            active: enabled
-                        }
-                    );
-                
+                const { button: toggleButton } = this.createButton(
+                    enabled ? "ON" : "OFF",
+                    { width: 0.045, height: 0.030, active: enabled }
+                );
+
                 nameBlock.add(nameText);
                 headerRow.add(nameBlock);
                 headerRow.add(toggleButton);
@@ -421,65 +402,45 @@
 
                 const chipRow = makeBlock({
                     width: THEME.contentWidth,
-                    margin: 0.003,
+                    // margin: 0.003,
+                    padding: 0.005,
                     backgroundOpacity: 0,
                     contentDirection: "row",
                     justifyContent: "start",
-                    alignItems: "center"
+                    alignItems: "center",
                 });
 
                 chipLabels.forEach(label => {
                     const { button } = this.createChip(label, true);
                     chipRow.add(button);
-                    chipRow.add(makeBlock({ width: THEME.chipGap, backgroundOpacity: 0 })); // gap between chips
+                    chipRow.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
                 });
 
                 container.add(chipRow);
                 return container;
             }
 
+            createDivider() {
+                return makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.002,
+                    margin: 0.004,
+                    backgroundColor: THEME.colors.border,
+                    backgroundOpacity: 0.6,
+                });
+            }
+
             createComponentsCard() {
 
                 const card = this.createCard( "COMPONENTS" );
 
-                card.add(
-                    this.createComponentGroup(
-                        "Protein",
-                        true,
-                        [
-                            "ATOMS",
-                            "BONDS",
-                            "H",
-                            "CART"
-                        ]
-                    )
-                );
+                card.add(this.createComponentGroup("Protein", true, ["ATOMS", "BONDS", "H", "CART"]));
                 card.add(this.createDivider());
 
-                card.add(
-                    this.createComponentGroup(
-                        "Ligand",
-                        true,
-                        [
-                            "ATOMS",
-                            "BONDS",
-                            "H"
-                        ]
-                    )
-                );
+                card.add(this.createComponentGroup("Ligand", true, ["ATOMS", "BONDS", "H"]));
                 card.add(this.createDivider());
 
-                card.add(
-                    this.createComponentGroup(
-                        "Solvent",
-                        false,
-                        [
-                            "ATOMS",
-                            "BONDS",
-                            "H"
-                        ]
-                    )
-                );
+                card.add(this.createComponentGroup("Solvent", false, ["ATOMS", "BONDS", "H"]));
                 return card;
             }
 
