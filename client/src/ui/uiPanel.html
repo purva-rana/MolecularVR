@@ -71,9 +71,9 @@
         /* ====================== THEME ================================= */
 
         const THEME = {
-            panelWidth: 0.34,
-            cardWidth: 0.30,
-            contentWidth: 0.284,  // panelWidth minus horizontal padding (0.01 * 2)
+            panelWidth: 0.38,
+            cardWidth: 0.34,
+            contentWidth: 0.324,  // panelWidth minus horizontal padding (0.01 * 2)
             colors: {
                 background: new THREE.Color(0x121413),
                 card: new THREE.Color(0x1a1c1b),
@@ -94,7 +94,7 @@
             font: {
                 title: 0.022,
                 section: 0.015,
-                body: 0.015,
+                body: 0.014,
                 small: 0.013,
             },
 
@@ -102,7 +102,7 @@
             buttonPadding: 0.006,
             chipHeight: 0.032,
             cardSpacing: 0.004,
-            chipGap: 0.004,
+            chipGap: 0.006,
         };
 
         /* ==================== HELPERS ==================================== */
@@ -195,12 +195,22 @@
                     alignItems: "center",
                 });
 
+                const headerContainer = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.028,
+                    margin: 0.002,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "start"
+                });
+
                 const header = makeText(title, {
                     fontSize: THEME.font.section,
                     fontColor: THEME.colors.text,
                 });
 
-                card.add(header);
+                headerContainer.add(header);
+                card.add(headerContainer);
                 return card;
             }
 
@@ -248,24 +258,40 @@
             }
 
             createButton(label, options = {}) {
+                const isHovered = options.hovered ?? false;
                 const button = makeBlock({
                     width: options.width ?? 0.1,
                     height: options.height ?? 0.036,
                     padding: THEME.buttonPadding,
-                    borderRadius: THEME.radius.button,
-                    backgroundColor: options.active
+                    // borderWidth: 0.001,
+                    // borderRadius: THEME.radius.button,
+                    // borderColor: options.active
+                    //     ? THEME.colors.accent
+                    //     : THEME.colors.textDim,
+                    backgroundColor: options.active || isHovered
                         ? THEME.colors.accent
                         : THEME.colors.card,
-                    backgroundOpacity: options.active ? 0.95 : 0.85,
+                    backgroundOpacity:
+                        isHovered ? 0.9
+                            : (
+                                options.active
+                                    ? 0.05
+                                    : 0.02
+                            ),                    
                     justifyContent: "center",
                     alignItems: "center",
                 });
 
                 const text = makeText(label, {
                     fontSize: THEME.font.body,
-                    fontColor: options.active
-                        ? THEME.colors.background
-                        : THEME.colors.text,
+                    fontColor:
+                        isHovered
+                            ? THEME.colors.background
+                            : (
+                                options.active
+                                    ? THEME.colors.accent
+                                    : THEME.colors.text
+                            )
                 });
 
                 button.add(text);
@@ -274,7 +300,7 @@
 
             createChip(label, active = false) {
                 // Chips are smaller buttons used for toggles and filters such as CPK, ATMOS, etc.
-                return this.createButton(label, { width: 0.065, height: THEME.chipHeight, active });
+                return this.createButton(label, { width: 0.072, height: THEME.chipHeight, active });
             }
 
             createButtonRow(labels) {
@@ -432,7 +458,7 @@
 
             createComponentsCard() {
 
-                const card = this.createCard( "COMPONENTS" );
+                const card = this.createCard("COMPONENTS");
 
                 card.add(this.createComponentGroup("Protein", true, ["ATOMS", "BONDS", "H", "CART"]));
                 card.add(this.createDivider());
@@ -444,10 +470,147 @@
                 return card;
             }
 
+            createSlider(label, valueText) {
+
+                const container = makeBlock({
+                    width: THEME.contentWidth,
+                    padding: 0.004,
+                    margin: 0.003,
+                    backgroundOpacity: 0,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "stretch"
+                });
+
+                const topRow = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.025,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center"
+                });
+
+                topRow.add(
+                    makeText(label, {
+                        fontSize: THEME.font.small,
+                        fontColor: THEME.colors.textDim
+                    })
+                );
+
+                topRow.add(
+                    makeText(valueText, {
+                        fontSize: THEME.font.small,
+                        fontColor: THEME.colors.accent
+                    })
+                );
+
+                container.add(topRow);
+
+                const sliderTrackContainer = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.025,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "center"
+                });
+
+                const sliderTrack = makeBlock({
+                    width: 0.26,
+                    height: 0.003,
+                    backgroundColor: THEME.colors.border,
+                    backgroundOpacity: 1
+                });
+
+                sliderTrackContainer.add(sliderTrack);
+
+                container.add(sliderTrackContainer);
+
+                return container;
+            }
+
+            createTrajectoryCard() {
+                const card = this.createCard("TRAJECTORY");
+
+                card.add(this.createButtonRow([
+                    "PREV",
+                    "PLAY",
+                    "NEXT"
+                ]));
+
+                // card.add(this.createSlider("FRAME", "0 / 200"));
+                // card.add(this.createSlider("SPEED", "1.00x"));
+
+                return card;
+
+            }
+
+            createFieldLabel(text) {
+
+                const row = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.022,
+                    margin: 0.002,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "start"
+                });
+
+                row.add(
+                    makeText(text, {
+                        fontSize: THEME.font.small,
+                        fontColor: THEME.colors.textDim
+                    })
+                );
+                return row;
+            }
+
+            createInputField(label) {
+
+                const field = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.045,
+                    borderRadius: THEME.radius.button,
+                    backgroundColor: THEME.colors.card,
+                    backgroundOpacity: 0.2,
+                    justifyContent: "center",
+                    alignItems: "start",
+                    padding: 0.008
+                });
+
+                field.add(
+                    makeText(label, {
+                        fontSize: THEME.font.body,
+                        fontColor: THEME.colors.textDim
+                    })
+                );
+
+                return field;
+            }
+
+            createLoadCard() {
+
+                const card = this.createCard("LOAD STRUCTURE");
+
+                card.add(this.createFieldLabel("TOPOLOGY"));
+
+                card.add(this.createInputField( "Select .gro .pdb .cif" ));
+                card.add(this.createFieldLabel("TRAJECTORY"));
+
+                card.add(this.createInputField( "Select .xtc .trr .dcd" ));
+
+                const { button } = this.createButton( "LOAD MOLECULE",
+                        { width: THEME.contentWidth, hovered: true }
+                    );
+
+                card.add(button);
+                return card;
+            }
+
             build() {
                 this.root.add(this.createHeader());
 
-                const controlsCard = this.createCard("CONTROL TEST");
+                const controlsCard = this.createCard("REPRESENTATION");
 
                 controlsCard.add(
 
@@ -458,6 +621,7 @@
                         "FUTURE"
                     ])
                 );
+                // controlsCard.add(this.createDivider());
 
                 controlsCard.add(
 
@@ -471,6 +635,10 @@
                 this.root.add(controlsCard);
 
                 this.root.add(this.createComponentsCard());
+
+                this.root.add(this.createTrajectoryCard());
+
+                this.root.add(this.createLoadCard());
             }
 
             attach(camera) {
