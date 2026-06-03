@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>MolecularVR UI Panel</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: black;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #status {
+            position: fixed;
+            left: 12px;
+            bottom: 12px;
+            font: 11px monospace;
+            color: #54e98a;
+            background: rgba(0, 0, 0, 0.75);
+            padding: 8px 12px;
+            border-radius: 6px;
+            pointer-events: none;
+        }
+    </style>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.149.0/examples/jsm/",
+          "three-mesh-ui": "https://cdn.jsdelivr.net/npm/three-mesh-ui@6.5.4/build/three-mesh-ui.module.js"
+        }
+      }
+    </script>
+</head>
+
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div id="status">Initializing...</div>
+
+    <script type="module">
+        import * as THREE from "three";
+        import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+        import { VRButton } from "three/addons/webxr/VRButton.js";
+        import ThreeMeshUI from "three-mesh-ui";
+
+        /* ==================== FONT ================================ */
+
+        const FONT_JSON =
+            "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.json";
+
+        const FONT_PNG =
+            "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.png";
+
+        /* ====================== THEME ================================= */
+
+        const THEME = {
+            panelWidth: 0.38,
+
+            colors: {
+                background: new THREE.Color(0x121413),
+                card: new THREE.Color(0x1a1c1b),
+                border: new THREE.Color(0x3d4a3e),
+                accent: new THREE.Color(0x54e98a),
+                accentHover: new THREE.Color(0x6bfe9c),
+                text: new THREE.Color(0xe2e3e0),
+                textDim: new THREE.Color(0x869486),
+                danger: new THREE.Color(0xa64040),
+            },
+
+            radius: {
+                panel: 0.01,
+                card: 0.006,
+                button: 0.004,
+            },
+
+            font: {
+                title: 0.02,
+                section: 0.013,
+                body: 0.014,
+                small: 0.012,
+            },
+
+            buttonHeight: 0.045,
+            buttonPadding: 0.008,
+            chipHeight: 0.035,
+            cardSpacing: 0.004,
+        };
+
+        /* ==================== HELPERS ==================================== */
+
+        function makeBlock(options) {
+            return new ThreeMeshUI.Block(options);
+        }
+
+        function makeText(content, options = {}) {
+            return new ThreeMeshUI.Text({ content, ...options });
+        }
+
+        /* ==================== STATUS ==================================== */
+
+        const status = document.getElementById("status");
+
+        function log(msg) {
+            status.textContent = msg;
+            console.log(msg);
+        }
+
+        /* ===================== SCENE ====================================== */
+
+        const canvas = document.getElementById("canvas");
+
+        const renderer = new THREE.WebGLRenderer({
+            canvas,
+            antialias: true,
+        });
+
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.xr.enabled = true;
+        document.body.appendChild(VRButton.createButton(renderer));
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0c0b);
+
+        const camera = new THREE.PerspectiveCamera(
+            55,
+            window.innerWidth / window.innerHeight,
+            0.01,
+            100,
+        );
+        camera.position.set(0, 0, 1.2);
+        scene.add(camera);
+
+        const controls = new OrbitControls(camera, canvas);
+        controls.enableDamping = true;
+
+        /* ==================== LIGHTING ====================================== */
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        keyLight.position.set(2, 3, 2);
+        scene.add(keyLight);
+
+        /* ===================== PANEL ====================================== */
+
+        class MolecularUIPanel {
+            constructor() {
+                this.root = this.createRoot();
+            }
+
+            createRoot() {
+                return makeBlock({
+                    width: THEME.panelWidth,
+                    padding: 0.01,
+                    borderRadius: THEME.radius.panel,
+                    backgroundColor: THEME.colors.background,
+                    backgroundOpacity: 0.96,
+                    fontFamily: FONT_JSON,
+                    fontTexture: FONT_PNG,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "stretch",
+                });
+            }
+
+            createCard(title) {
+                const card = makeBlock({
+                    width: 0.31,
+                    padding: 0.008,
+                    margin: 0.004,
+                    borderRadius: THEME.radius.card,
+                    backgroundColor: THEME.colors.card,
+                    backgroundOpacity: 0.92,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "stretch",
+                });
+
+                const header = makeText(title, {
+                    fontSize: THEME.font.section,
+                    fontColor: THEME.colors.textDim,
+                });
+
+                card.add(header);
+                return card;
+            }
+
+            createHeader() {
+                const block = makeBlock({
+                    width: 0.31,
+                    padding: 0.005,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                block.add(
+                    makeText("MOLECULARVR", {
+                        fontSize: THEME.font.title,
+                        fontColor: THEME.colors.accent,
+                    }),
+                );
+
+                return block;
+            }
+
+            createRefreshButton() {
+                const button = makeBlock({
+                    width: 0.1,
+                    height: 0.036,
+                    padding: 0.006,
+                    borderRadius: THEME.radius.button,
+                    backgroundColor: THEME.colors.card,
+                    backgroundOpacity: 0.95,
+                    fontFamily: FONT_JSON,
+                    fontTexture: FONT_PNG,
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                button.add(
+                    makeText("REFRESH UI", {
+                        fontSize: THEME.font.small,
+                        fontColor: THEME.colors.textDim,
+                    }),
+                );
+
+                return button;
+            }
+
+            createButton(label, options = {}) {
+                const button = makeBlock({
+                    width: options.width ?? 0.1,
+                    height: options.height ?? 0.036,
+                    padding: THEME.buttonPadding,
+                    borderRadius: THEME.radius.button,
+                    backgroundColor: options.active
+                        ? THEME.colors.accent
+                        : THEME.colors.card,
+                    backgroundOpacity: options.active ? 0.95 : 0.85,
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                const text = makeText(label, {
+                    fontSize: THEME.font.body,
+                    fontColor: options.active
+                        ? THEME.colors.background
+                        : THEME.colors.text,
+                });
+
+                button.add(text);
+                return { button, text };
+            }
+
+            createChip(label, active = false) {
+                // Chips are smaller buttons used for toggles and filters such as CPK, ATMOS, etc.
+                return this.createButton(label, { width: 0.065, height: THEME.chipHeight, active });
+            }
+
+            createButtonRow(labels) {
+                // for playback controls and action buttons
+                const row = makeBlock({
+                    width: 0.31,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                });
+
+                labels.forEach((label) => {
+                    const { button } = this.createButton(label, { width: 0.09 });
+                    row.add(button);
+                });
+
+                return row;
+            }
+
+            createSegmentedRow(options) {
+                // only one can be active at a time, used for color schemes
+                const row = makeBlock({
+                    width: 0.31,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                });
+
+                options.forEach((label, index) => {
+                    const { button } = this.createButton(label, {
+                        width: 0.095,
+                        active: index === 0,
+                    });
+
+                    row.add(button);
+                });
+
+                return row;
+            }
+
+            createSegmentedGrid(options) {
+                // for rendering modes - only one can be active at a time, but arranged in a 2x2 grid instead of a single row
+                const container = makeBlock({
+                    width: 0.31,
+                    backgroundOpacity: 0,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "center"
+                });
+
+                for (let index = 0; index < options.length; index += 2) {
+                    const row = makeBlock({
+                        width: 0.31,
+                        backgroundOpacity: 0,
+                        contentDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center"
+                    });
+
+                    for (let offset = 0; offset < 2; offset++) {
+                        const label = options[index + offset];
+
+                        const { button } =
+                            this.createButton(
+                                label, { width: 0.145, active: label === "BALL+STICK" }
+                            );
+                        row.add(button);
+                    }
+                    container.add(row);
+                }
+                return container;
+            }
+
+            build() {
+                this.root.add(this.createHeader());
+
+                const controlsCard = this.createCard("CONTROL TEST");
+
+                controlsCard.add(
+
+                    this.createSegmentedGrid([
+                        "BALL+STICK",
+                        "SPACEFILL",
+                        "CARTOON",
+                        "FUTURE"
+                    ])
+                );
+
+                controlsCard.add(
+
+                    this.createSegmentedRow([
+                        "CPK",
+                        "ELEMENTAL",
+                        "CUSTOM"
+                    ])
+                );
+
+                this.root.add(controlsCard);
+            }
+
+            attach(camera) {
+                camera.add(this.root);
+                this.root.position.set(0, 0, -1);
+            }
+        }
+
+        /* ================== BUILD =================================================== */
+
+        log("Building UI...");
+
+        const ui = new MolecularUIPanel();
+
+        ui.build();
+        ui.attach(camera);
+
+        const refreshButton = ui.createRefreshButton();
+        camera.add(refreshButton);
+
+        refreshButton.position.set(0.42, 0.2, -1);
+
+        /* ================== RESIZE =================================================== */
+
+        window.addEventListener("resize", () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        /* ================== LOOP =================================================== */
+
+        renderer.setAnimationLoop(() => {
+            controls.update();
+            ThreeMeshUI.update();
+            renderer.render(scene, camera);
+        });
+        log("Ready");
+    </script>
+</body>
+
+</html>
