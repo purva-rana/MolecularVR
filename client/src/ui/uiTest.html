@@ -51,7 +51,7 @@
 
       // -- Colors -------------------------------------------------------------------
       const C = {
-        panelBg:     new THREE.Color(0x060e0e),
+        panelBg:     new THREE.Color(0x0c1a1a),  // distinct from canvas 0x0a0e0e, same family
         sectionBg:   new THREE.Color(0x121a1a),
         accent:      new THREE.Color(0x1d9e75),
         accentHover: new THREE.Color(0x25c090),
@@ -65,37 +65,64 @@
         btnOff:      new THREE.Color(0x161e1e),
       };
 
-      // -- Layout constants ---------------------------------------------------------
+      // -- Layout constants (all derived values baked) -----------------------------
       const PANEL_W  = 0.32;
-      const PANEL_H  = 1.0; 
+      const PANEL_H  = 1.0;
       const PAD      = 0.006;
-      const INNER_W  = PANEL_W - PAD * 2;
+      const INNER_W  = 0.308;   // PANEL_W - PAD*2
 
-      // three-mesh-ui text centering: the engine places text at baseline-top of the
-      // block. The ONLY reliable way to visually center text is to let the block
-      // height be driven by padding rather than an explicit height, OR to give the
-      // block a padding that equals (block_height - font_size) / 2 on each side.
-      // We use BTN_PAD to compute a true center for all button-like blocks.
-      const FS_LABEL  = 0.0125;   // dim section headers
-      const FS_BODY   = 0.0132;   // normal text / row labels
-      const FS_BTN    = 0.0120;   // button labels
-      const FS_EYE    = 0.0110;   // [on]/[--] — kept as-is per user request
-      const FS_MONO   = 0.0110;   // slider values
+      const FS_LABEL  = 0.0125;
+      const FS_BODY   = 0.0132;
+      const FS_BTN    = 0.0120;
+      const FS_EYE    = 0.0110;
+      const FS_MONO   = 0.0110;
 
-      // Button block height & the padding that centers text inside it.
-      // Rule: BTN_PAD = (BTN_H - FS_BTN) / 2   → guarantees equal space above/below.
       const BTN_H     = 0.038;
-      const BTN_PAD   = (BTN_H - FS_BTN) / 2;   // ≈ 0.0081 → equal top/bottom room
+      const BTN_PAD   = 0.013;   // (BTN_H - FS_BTN) / 2
 
-      // Row height (taller than button — holds button + vertical centering room)
       const ROW_H     = 0.040;
-
-      // Eye button height & its matching padding
       const EYE_H     = 0.032;
-      const EYE_PAD   = (EYE_H - FS_EYE) / 2;   // ≈ 0.007
+      const EYE_W_VAL = 0.052;
+      const EYE_PAD   = 0.0105;  // (EYE_H - FS_EYE) / 2
 
       const SLIM_H    = 0.016;
       const DIVIDER_M = 0.004;
+
+      // Baked slider widths (INNER_W proportions)
+      const SL_ROW_W   = 0.283;  // INNER_W * 0.92
+      const SL_LABEL_W = 0.074;  // INNER_W * 0.24
+      const SL_TRACK_W = 0.166;  // INNER_W * 0.54
+      const SL_VAL_W   = 0.049;  // INNER_W * 0.16
+      const HANDLE_H   = 0.018;
+      const BAR_H      = 0.004;
+
+      // Baked segmented row widths
+      const SEG_ROW_W   = 0.283;  // INNER_W * 0.92
+      const SEG_LABEL_W = 0.037;  // INNER_W * 0.12
+      const SEG_GAP_W   = 0.003;  // INNER_W * 0.01
+      const SEG_BTNS_W  = 0.240;  // INNER_W * 0.78
+
+      // Baked button / trajectory row widths
+      const BTN_ROW_W  = 0.277;  // INNER_W * 0.90
+      const TRAJ_BTN_W = 0.087;  // (BTN_ROW_W - 0.016) / 3
+
+      // Baked eye row widths
+      const EYE_ROW_W  = 0.262;  // INNER_W * 0.85
+      const EYE_INDENT = 0.017;  // INNER_W * 0.055
+      const EYE_GAP    = 0.005;
+
+      // Load zone width
+      const ZONE_W = 0.246;      // INNER_W * 0.80
+
+      // Component row horizontal chips
+      // Layout: [eyeBtn 0.052][gap 0.005][label 0.060][gap 0.004][chips]
+      // chips total = EYE_ROW_W - 0.052 - 0.005 - 0.060 - 0.004 = 0.141
+      const COMP_LABEL_W = 0.060;
+      const COMP_GAP     = 0.004;
+      const CHIP_GAP     = 0.003;
+      const CHIP_W_3     = 0.044;  // (0.141 - CHIP_GAP*2) / 3
+      const CHIP_W_2     = 0.068;  // (0.141 - CHIP_GAP) / 2
+      const CHIP_PAD     = 0.008;  // visual centering for chip text
 
       // -- Helpers ------------------------------------------------------------------
       function makeBlock(opts) { return new ThreeMeshUI.Block(opts); }
@@ -224,12 +251,13 @@
           this.interactables = [];
           this.layerEyeButtons = {};
           this.frameSliderUpdate = null;
+          this.resetRoot = null;
 
           this.root = makeBlock({
             width: PANEL_W, height: PANEL_H,
             padding: PAD,
             borderRadius: 0.012,
-            backgroundColor: C.panelBg, backgroundOpacity: 0.96,
+            backgroundColor: C.panelBg, backgroundOpacity: 0.97,
             fontFamily: FONT_JSON, fontTexture: FONT_PNG,
             contentDirection: "column",
             justifyContent: "start",
@@ -241,7 +269,7 @@
 
         _divider() {
           this.root.add(makeBlock({
-            width: INNER_W * 0.94, height: 0.001, padding: 0,
+            width: 0.290, height: 0.001, padding: 0,
             backgroundColor: C.border, backgroundOpacity: 1,
             margin: DIVIDER_M,
           }));
@@ -261,8 +289,7 @@
         // Key insight: padding drives centering, not height alone.
         _fullWidthBtn(label, bgColor, textColor, onClick) {
           const btn = makeBlock({
-            width: INNER_W * 0.8,
-            height: 0.032,
+            width: ZONE_W,
             // Don't set explicit height — let vertical padding define it.
             // This is the most reliable way to center text in three-mesh-ui.
             padding: BTN_PAD,
@@ -288,7 +315,7 @@
           const GAP  = 0.003;
           const btnW = (INNER_W - GAP * (buttons.length - 1)) * 0.92 / buttons.length;
           const row = makeBlock({
-            width: INNER_W * 0.9, height: BTN_H , padding: 0,
+            width: BTN_ROW_W, height: BTN_H, padding: 0,
             contentDirection: "row", justifyContent: "space-around", alignItems: "center",
             backgroundOpacity: 0, margin: rowMargin,
           });
@@ -329,14 +356,14 @@
         _segmentedRow(label, options, initialIndex) {
           let activeIndex = initialIndex;
 
-          const LABEL_W = INNER_W * 0.12;  // compact label — was 0.28
-          const GAP_MID = INNER_W * 0.01;  // gap between label and buttons
-          const BTNS_W  = INNER_W * 0.78;  // buttons take most of the width
+          const LABEL_W = SEG_LABEL_W;
+          const GAP_MID = SEG_GAP_W;
+          const BTNS_W  = SEG_BTNS_W;
           const btnGap  = 0.001;
           const btnW    = (BTNS_W - btnGap * (options.length - 1)) / options.length;
 
           const row = makeBlock({
-            width: INNER_W * 0.92, height: ROW_H, padding: 0,
+            width: SEG_ROW_W, height: ROW_H, padding: 0,
             contentDirection: "row", alignItems: "center",
             backgroundOpacity: 0, margin: 0.002,
           });
@@ -400,14 +427,12 @@
         // so they share the same vertical center and the handle sits ON the bar.
         _sliderRow(label, min, max, initial, step, onChange) {
           let value = initial;
-          const LABEL_W    = INNER_W * 0.24;
-          const TRACK_W    = INNER_W * 0.54;
-          const VAL_W      = INNER_W * 0.16;
-          const HANDLE_H   = 0.018;  // slightly smaller than before
-          const BAR_H      = 0.004;
+          const LABEL_W    = SL_LABEL_W;
+          const TRACK_W    = SL_TRACK_W;
+          const VAL_W      = SL_VAL_W;
 
           const row = makeBlock({
-            width: INNER_W*0.92, height: ROW_H, padding: 0,
+            width: SL_ROW_W, height: ROW_H, padding: 0,
             contentDirection: "row", alignItems: "center",
             backgroundOpacity: 0, margin: 0.002,
           });
@@ -438,6 +463,7 @@
           // handle.position.x is set manually to move it along the bar.
           trackContainer.add(bar);
           trackContainer.add(handle);
+          handle.position.z = 0.001;  // lift handle in front of bar
           row.add(trackContainer);
 
           const valBlock = makeBlock({
@@ -477,13 +503,13 @@
         // Eye row: [on]/[--] button | gap | label text (left-aligned)
         // Fix (c): tight gap, label immediately after button, padding-driven centering.
         _eyeRow(indent, label, layerKey, typeKey, initial, onToggle) {
-          const INDENT_W = indent ? INNER_W * 0.055 : 0; 
-          const EYE_W    = 0.052;
-          const GAP_W    = 0.005;  // tight gap between button and label
-          const LABEL_W  = INNER_W - INDENT_W - EYE_W - GAP_W;
+          const INDENT_W = indent ? EYE_INDENT : 0;
+          const EYE_W    = EYE_W_VAL;
+          const GAP_W    = EYE_GAP;
+          const LABEL_W  = EYE_ROW_W - INDENT_W - EYE_W - GAP_W;
 
           const row = makeBlock({
-            width: INNER_W * 0.85, height: 0.028, padding: 0,
+            width: EYE_ROW_W, height: 0.028, padding: 0,
             contentDirection: "row", alignItems: "center",
             backgroundOpacity: 0, margin: 0.0015,
           });
@@ -553,60 +579,14 @@
         // -- Panel sections --------------------------------------------------------
 
         _buildHeader() {
-          // Refresh button — top-right corner of the header row
-          const headerRow = makeBlock({
+          // Title centered — reset lives outside root in its own block
+          const titleRow = makeBlock({
             width: INNER_W, height: 0.032, padding: 0,
-            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
+            contentDirection: "row", justifyContent: "center", alignItems: "center",
             backgroundOpacity: 0, margin: 0.003,
           });
-
-          // Title (takes most of the space)
-          const titleBlock = makeBlock({
-            width: INNER_W - 0.050, height: 0.032, padding: 0,
-            justifyContent: "center", alignItems: "center", backgroundOpacity: 0,
-          });
-          titleBlock.add(makeText("MolecularVR", { fontSize: 0.0135, fontColor: C.textAccent }));
-
-          // Refresh button — compact, top-right — rescues collapsed/broken layouts
-          const refreshBtn = makeBlock({
-            width: 0.05,
-            height: 0.024,
-            padding: 0.002,
-            borderRadius: 0.004,
-            backgroundColor: C.btnOff, backgroundOpacity: 0.7,
-            justifyContent: "center", alignItems: "center",
-          });
-          const refreshText = makeText("Reset", { fontSize: 0.01, fontColor: C.textDim });
-          refreshBtn.add(refreshText);
-          refreshBtn.userData = {
-            hover:   () => refreshBtn.set({ backgroundOpacity: 1.0, backgroundColor: C.hover }),
-            unhover: () => refreshBtn.set({ backgroundOpacity: 0.7, backgroundColor: C.btnOff }),
-            click:   () => {
-              log("Rebuilding UI...");
-              // Destroy and rebuild the panel in-place
-              this.root.parent?.remove(this.root);
-              this.interactables = [];
-              this.layerEyeButtons = {};
-              this.frameSliderUpdate = null;
-              this.root = makeBlock({
-                width: PANEL_W, height: PANEL_H,
-                padding: PAD,
-                borderRadius: 0.012,
-                backgroundColor: C.panelBg, backgroundOpacity: 0.96,
-                fontFamily: FONT_JSON, fontTexture: FONT_PNG,
-                contentDirection: "column",
-                justifyContent: "start",
-                alignItems: "center",
-              });
-              this.build();
-              this.placeOnCamera(camera);
-              log("UI rebuilt");
-            },
-          };
-          this.interactables.push({ block: refreshBtn, onSelect: () => refreshBtn.userData.click() });
-
-          headerRow.add(titleBlock, refreshBtn);
-          this.root.add(headerRow);
+          titleRow.add(makeText("MolecularVR", { fontSize: 0.0135, fontColor: C.textAccent }));
+          this.root.add(titleRow);
 
           const sub = makeBlock({
             width: INNER_W, height: 0.018, padding: 0,
@@ -618,13 +598,55 @@
           this.root.add(sub);
         }
 
+        // Reset button is its own root block, attached directly to the camera
+        // above the panel. It survives any panel layout collapse.
+        buildResetButton(cam) {
+          this.resetRoot = makeBlock({
+            width: 0.068, padding: 0.007,
+            borderRadius: 0.006,
+            backgroundColor: new THREE.Color(0x050c0c), backgroundOpacity: 0.92,
+            fontFamily: FONT_JSON, fontTexture: FONT_PNG,
+            justifyContent: "center", alignItems: "center",
+          });
+          const resetText = makeText("RST", { fontSize: 0.0095, fontColor: C.textDim });
+          this.resetRoot.add(resetText);
+          cam.add(this.resetRoot);
+          // Place just above panel top edge (panel y=0 in camera space, half-height up)
+          this.resetRoot.position.set(0.7, PANEL_H / 2 + 0.028, -1.00);
+
+          this.resetRoot.userData = {
+            hover:   () => { this.resetRoot.set({ backgroundOpacity: 1.0 }); resetText.set({ fontColor: C.textAccent }); },
+            unhover: () => { this.resetRoot.set({ backgroundOpacity: 0.92 }); resetText.set({ fontColor: C.textDim }); },
+            click: () => {
+              log("Rebuilding UI...");
+              this.root.parent?.remove(this.root);
+              this.interactables = this.interactables.filter(u => u.block === this.resetRoot);
+              this.layerEyeButtons = {};
+              this.frameSliderUpdate = null;
+              this.root = makeBlock({
+                width: PANEL_W, height: PANEL_H,
+                padding: PAD,
+                borderRadius: 0.012,
+                backgroundColor: C.panelBg, backgroundOpacity: 0.97,
+                fontFamily: FONT_JSON, fontTexture: FONT_PNG,
+                contentDirection: "column",
+                justifyContent: "start",
+                alignItems: "center",
+              });
+              this.build();
+              this.placeOnCamera(cam);
+              log("UI rebuilt");
+            },
+          };
+          this.interactables.push({ block: this.resetRoot, onSelect: () => this.resetRoot.userData.click() });
+        }
+
         _buildLoadSection() {
           this._sectionLabel("LOAD STRUCTURE");
 
           // Both drop zones: padding-driven height so text centers reliably
           const topoZone = makeBlock({
-            width: INNER_W * 0.8,
-            height: 0.032,  // explicit height is optional — padding can drive it — but this makes the hit area more predictable
+            width: ZONE_W,
             padding: BTN_PAD,
             borderRadius: 0.006,
             backgroundColor: C.sectionBg, backgroundOpacity: 0.9,
@@ -642,8 +664,7 @@
           this.root.add(topoZone);
 
           const trajZone = makeBlock({
-            width: INNER_W * 0.8,
-            height: 0.032,
+            width: ZONE_W,
             padding: BTN_PAD,
             borderRadius: 0.006,
             backgroundColor: C.sectionBg, backgroundOpacity: 0.9,
@@ -685,35 +706,144 @@
           ], 0);
         }
 
+        // Single-row component: [on] Label  [Atoms] [Bonds] [Cartoon?]
+        // Uses exact same eyeBtn sizing as _eyeRow for visual consistency.
+        _componentRow(layerKey, label, initialMaster, subs) {
+          // Row dimensions use the same EYE_ROW_W as _eyeRow for alignment
+          const row = makeBlock({
+            width: EYE_ROW_W, padding: 0,
+            contentDirection: "row", alignItems: "center",
+            backgroundOpacity: 0, margin: 0.002,
+          });
+
+          // Master toggle — identical to eyeBtn in _eyeRow (same size, style, padding)
+          let masterActive = initialMaster;
+          const masterBtn = makeBlock({
+            width: EYE_W_VAL, padding: EYE_PAD,
+            borderRadius: 0.004,
+            backgroundColor: masterActive ? C.accent : C.btnOff,
+            backgroundOpacity: masterActive ? 0.25 : 0.7,
+            justifyContent: "center", alignItems: "center",
+          });
+          const masterText = makeText(masterActive ? "[on]" : "[--]", {
+            fontSize: FS_EYE,
+            fontColor: masterActive ? C.accent : C.textDim,
+          });
+          masterBtn.add(masterText);
+          const refreshMaster = () => {
+            masterText.set({ content: masterActive ? "[on]" : "[--]", fontColor: masterActive ? C.accent : C.textDim });
+            masterBtn.set({ backgroundColor: masterActive ? C.accent : C.btnOff, backgroundOpacity: masterActive ? 0.25 : 0.7 });
+          };
+          masterBtn.userData = {
+            hover:   () => masterBtn.set({ backgroundOpacity: 1.0, backgroundColor: masterActive ? C.accentHover : C.hover }),
+            unhover: () => refreshMaster(),
+            click: () => {
+              masterActive = !masterActive;
+              refreshMaster();
+              subs.forEach(({ key }) => {
+                this.layerEyeButtons[`${layerKey}:${key}`]?.setActive(masterActive);
+                appState.layers[layerKey][key] = masterActive;
+              });
+              appState.layers[layerKey].master = masterActive;
+              applyMoleculeState();
+              log(`${label} -> ${masterActive}`);
+            },
+          };
+          this.interactables.push({ block: masterBtn, onSelect: () => masterBtn.userData.click() });
+          this.layerEyeButtons[`${layerKey}:master`] = {
+            setActive: (v) => { masterActive = v; refreshMaster(); },
+            getActive: () => masterActive,
+          };
+
+          // Gap + label
+          const gapA = makeBlock({ width: EYE_GAP, height: 0.028, padding: 0, backgroundOpacity: 0 });
+          const labelBlock = makeBlock({
+            width: COMP_LABEL_W, height: 0.028, padding: 0,
+            justifyContent: "start", alignItems: "center", backgroundOpacity: 0,
+          });
+          labelBlock.add(makeText(label, { fontSize: FS_BODY, fontColor: C.textMain }));
+
+          // Gap before chips
+          const gapB = makeBlock({ width: COMP_GAP, height: 0.028, padding: 0, backgroundOpacity: 0 });
+
+          // Chips block
+          const chipW = subs.length === 3 ? CHIP_W_3 : CHIP_W_2;
+          const chipsBlock = makeBlock({
+            width: subs.length * chipW + CHIP_GAP * (subs.length - 1),
+            padding: 0,
+            contentDirection: "row", justifyContent: "space-between", alignItems: "center",
+            backgroundOpacity: 0,
+          });
+
+          subs.forEach(({ key, label: chipLabel, initial }) => {
+            let chipActive = initial;
+            const chip = makeBlock({
+              width: chipW, padding: CHIP_PAD,
+              borderRadius: 0.004,
+              backgroundColor: chipActive ? C.accent : C.btnOff,
+              backgroundOpacity: chipActive ? 0.28 : 0.7,
+              justifyContent: "center", alignItems: "center",
+            });
+            const chipText = makeText(chipLabel, {
+              fontSize: FS_EYE,
+              fontColor: chipActive ? C.textAccent : C.textDim,
+            });
+            chip.add(chipText);
+            const refreshChip = () => {
+              chip.set({ backgroundColor: chipActive ? C.accent : C.btnOff, backgroundOpacity: chipActive ? 0.28 : 0.7 });
+              chipText.set({ fontColor: chipActive ? C.textAccent : C.textDim });
+            };
+            chip.userData = {
+              hover:   () => chip.set({ backgroundOpacity: 1.0, backgroundColor: chipActive ? C.accentHover : C.hover }),
+              unhover: () => refreshChip(),
+              click: () => {
+                chipActive = !chipActive;
+                refreshChip();
+                appState.layers[layerKey][key] = chipActive;
+                applyMoleculeState();
+                log(`${label} ${chipLabel} -> ${chipActive}`);
+              },
+            };
+            this.interactables.push({ block: chip, onSelect: () => chip.userData.click() });
+            this.layerEyeButtons[`${layerKey}:${key}`] = {
+              setActive: (v) => { chipActive = v; refreshChip(); },
+              getActive: () => chipActive,
+            };
+            chipsBlock.add(chip);
+          });
+
+          row.add(masterBtn, gapA, labelBlock, gapB, chipsBlock);
+          this.root.add(row);
+        }
+
         _buildLayerSection() {
           this._sectionLabel("BY COMPONENT");
           const LAYERS = [
-            { key: "protein", label: "Protein", hasCartoon: true  },
-            { key: "ligand",  label: "Ligand",  hasCartoon: false },
-            { key: "solvent", label: "Solvent", hasCartoon: false },
+            {
+              key: "protein", label: "Protein",
+              subs: [
+                { key: "atoms",   label: "Atm", initial: appState.layers.protein.atoms   },
+                { key: "bonds",   label: "Bnd", initial: appState.layers.protein.bonds   },
+                { key: "cartoon", label: "Crt", initial: appState.layers.protein.cartoon },
+              ],
+            },
+            {
+              key: "ligand", label: "Ligand",
+              subs: [
+                { key: "atoms", label: "Atoms", initial: appState.layers.ligand.atoms },
+                { key: "bonds", label: "Bonds", initial: appState.layers.ligand.bonds },
+              ],
+            },
+            {
+              key: "solvent", label: "Solvent",
+              subs: [
+                { key: "atoms", label: "Atoms", initial: appState.layers.solvent.atoms },
+                { key: "bonds", label: "Bonds", initial: appState.layers.solvent.bonds },
+              ],
+            },
           ];
-          LAYERS.forEach(({ key, label, hasCartoon }) => {
-            const s = appState.layers[key];
-            this._eyeRow(false, label, key, "master", s.master, (v) => {
-              appState.layers[key].master = v;
-              ["atoms","bonds","cartoon"].forEach(t => {
-                this.layerEyeButtons[`${key}:${t}`]?.setActive(v);
-                if (t !== "cartoon") appState.layers[key][t] = v;
-              });
-              applyMoleculeState();
-              log(`${label} → ${v}`);
-            });
-            this._eyeRow(true, "Atoms", key, "atoms", s.atoms, (v) => {
-              appState.layers[key].atoms = v; applyMoleculeState(); log(`${label} atoms → ${v}`);
-            });
-            this._eyeRow(true, "Bonds", key, "bonds", s.bonds, (v) => {
-              appState.layers[key].bonds = v; applyMoleculeState(); log(`${label} bonds → ${v}`);
-            });
-            if (hasCartoon) {
-              this._eyeRow(true, "Cartoon", key, "cartoon", s.cartoon, (v) => {
-                appState.layers[key].cartoon = v; applyMoleculeState(); log(`${label} cartoon → ${v}`);
-              });
-            }
+          LAYERS.forEach(({ key, label, subs }) => {
+            this._componentRow(key, label, appState.layers[key].master, subs);
           });
         }
 
@@ -724,11 +854,10 @@
           let trajInterval = null;
           let isPlaying = false;
 
-          const BTN_GAP = 0.008;
-          const THREE_BTN_W = (INNER_W - BTN_GAP * 5) / 3;
+          const THREE_BTN_W = TRAJ_BTN_W;
 
           const ctrlRow = makeBlock({
-            width: INNER_W * 0.9, height: BTN_H, padding: 0,
+            width: BTN_ROW_W, height: BTN_H, padding: 0,
             contentDirection: "row", justifyContent: "space-between", alignItems: "center",
             backgroundOpacity: 0, margin: 0.002,
           });
@@ -818,7 +947,7 @@
         _buildAtomInfoSection() {
           this._sectionLabel("ATOM INFO");
           const box = makeBlock({
-            width: INNER_W * 0.9, height: 0.05, borderRadius: 0.006, padding: 0.006,
+            width: BTN_ROW_W, height: 0.05, borderRadius: 0.006, padding: 0.006,
             backgroundColor: C.sectionBg, backgroundOpacity: 0.7,
             justifyContent: "center", alignItems: "center", margin: 0.002,
           });
@@ -876,8 +1005,8 @@
           this.root.rotation.set(0, 0, 0);
         }
 
-        show() { this.root.visible = true;  }
-        hide() { this.root.visible = false; }
+        show() { this.root.visible = true;  if (this.resetRoot) this.resetRoot.visible = true;  }
+        hide() { this.root.visible = false; if (this.resetRoot) this.resetRoot.visible = false; }
 
         waitForFonts() {
           return new Promise(resolve => {
@@ -921,6 +1050,7 @@
 
       uiPanel.build();
       uiPanel.placeOnCamera(camera);
+      uiPanel.buildResetButton(camera);  // separate block above panel
       uiPanel.hide();
 
       await new Promise(resolve => {
@@ -968,6 +1098,7 @@
         devRaycaster.setFromCamera(devMouse, camera);
         const meshes = [];
         uiPanel.root.traverse(obj => { if (obj.isMesh) meshes.push(obj); });
+        uiPanel.resetRoot?.traverse(obj => { if (obj.isMesh) meshes.push(obj); });
         return devRaycaster.intersectObjects(meshes, false);
       }
 
