@@ -75,11 +75,11 @@
             cardWidth: 0.34,
             contentWidth: 0.324,  // panelWidth minus horizontal padding (0.01 * 2)
             colors: {
-                background: new THREE.Color(0x121413),
-                card: new THREE.Color(0x1a1c1b),
-                border: new THREE.Color(0x3d4a3e),
-                accent: new THREE.Color(0x54e98a),
-                accentHover: new THREE.Color(0x6bfe9c),
+                background: new THREE.Color(0x121413), // dark gray
+                card: new THREE.Color(0x1a1c1b), // slightly lighter gray
+                border: new THREE.Color(0x3d4a3e), // muted green-gray for borders and dividers
+                accent: new THREE.Color(0x54e98a), // bright minty green for active elements and highlights
+                accentHover: new THREE.Color(0x6bfe9c), // lighter mint green for hovered states
                 text: new THREE.Color(0xe2e3e0),
                 textDim: new THREE.Color(0x869486),
                 danger: new THREE.Color(0xa64040),
@@ -269,9 +269,9 @@
                     //     ? THEME.colors.accent
                     //     : THEME.colors.textDim,
                     backgroundColor: options.active || isHovered
-                        ? THEME.colors.accent
+                        ? THEME.colors.accentHover
                         : THEME.colors.card,
-                    backgroundOpacity:
+                    backgroundOpacity: options.backgroundOpacity ??
                         isHovered ? 0.9
                             : (
                                 options.active
@@ -283,8 +283,8 @@
                 });
 
                 const text = makeText(label, {
-                    fontSize: THEME.font.body,
-                    fontColor:
+                    fontSize: options.fontSize ?? THEME.font.body,
+                    fontColor: options.fontColor ?? 
                         isHovered
                             ? THEME.colors.background
                             : (
@@ -300,7 +300,12 @@
 
             createChip(label, active = false) {
                 // Chips are smaller buttons used for toggles and filters such as CPK, ATMOS, etc.
-                return this.createButton(label, { width: 0.072, height: THEME.chipHeight, active });
+                return this.createButton(label, 
+                    {   width: 0.072, 
+                        height: THEME.chipHeight,
+                        fontSize: THEME.font.small,
+                        active 
+                    });
             }
 
             createButtonRow(labels) {
@@ -309,7 +314,7 @@
                     width: THEME.contentWidth,
                     backgroundOpacity: 0,
                     contentDirection: "row",
-                    justifyContent: "space-between",
+                    justifyContent: "center",
                     alignItems: "center",
                 });
 
@@ -327,14 +332,14 @@
                     width: THEME.contentWidth,
                     backgroundOpacity: 0,
                     contentDirection: "row",
-                    justifyContent: "space-around",
+                    justifyContent: "center",
                     alignItems: "center",
                 });
 
                 const widths = {
-                    CPK: 0.06,
-                    ELEMENTAL: 0.1,
-                    CUSTOM: 0.09,
+                    CPK: 0.08,
+                    ELEMENTAL: 0.12,
+                    CUSTOM: 0.08,
                 };
 
                 options.forEach((label, index) => {
@@ -364,7 +369,7 @@
                         width: THEME.contentWidth,
                         backgroundOpacity: 0,
                         contentDirection: "row",
-                        justifyContent: "space-between",
+                        justifyContent: "center",
                         alignItems: "center",
                     });
 
@@ -395,17 +400,17 @@
 
                 const headerRow = makeBlock({
                     width: THEME.contentWidth,
-                    height: 0.04,
+                    height: 0.03,
                     backgroundOpacity: 0,
                     contentDirection: "row",
-                    justifyContent: "space-around",
+                    justifyContent: "center",
                     alignItems: "center"
                 });
 
                 const nameBlock = makeBlock({
-                    width: 0.2,
-                    height: 0.04,
-                    padding: 0.005,
+                    width: 0.25,
+                    height: 0.03,
+                    padding: 0.003,
                     backgroundOpacity: 0,
                     justifyContent: "center",
                     textAlign: "left",
@@ -418,7 +423,7 @@
 
                 const { button: toggleButton } = this.createButton(
                     enabled ? "ON" : "OFF",
-                    { width: 0.045, height: 0.030, active: enabled }
+                    { width: 0.045, height: 0.028, active: enabled }
                 );
 
                 nameBlock.add(nameText);
@@ -470,79 +475,89 @@
                 return card;
             }
 
-            createSlider(label, valueText) {
+            createValueRow(label, value) {
 
-                const container = makeBlock({
-                    width: THEME.contentWidth,
-                    padding: 0.004,
-                    margin: 0.003,
-                    backgroundOpacity: 0,
-                    contentDirection: "column",
-                    justifyContent: "start",
-                    alignItems: "stretch"
-                });
-
-                const topRow = makeBlock({
-                    width: THEME.contentWidth,
-                    height: 0.025,
-                    backgroundOpacity: 0,
+                const row = makeBlock({
+                    width: 0.16, 
+                    height: 0.03,
+                    backgroundOpacity: 1,
                     contentDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center"
-                });
-
-                topRow.add(
-                    makeText(label, {
-                        fontSize: THEME.font.small,
-                        fontColor: THEME.colors.textDim
-                    })
-                );
-
-                topRow.add(
-                    makeText(valueText, {
-                        fontSize: THEME.font.small,
-                        fontColor: THEME.colors.accent
-                    })
-                );
-
-                container.add(topRow);
-
-                const sliderTrackContainer = makeBlock({
-                    width: THEME.contentWidth,
-                    height: 0.025,
-                    backgroundOpacity: 0,
                     justifyContent: "center",
                     alignItems: "center"
                 });
 
-                const sliderTrack = makeBlock({
-                    width: 0.26,
-                    height: 0.003,
-                    backgroundColor: THEME.colors.border,
-                    backgroundOpacity: 1
+                const labelText = makeText(label, {
+                        fontSize: THEME.font.body,
+                        fontColor: THEME.colors.text
+                    });
+
+                const labelBlock = makeBlock({
+                    width: 0.07,
+                    height: 0.03,
+                    backgroundOpacity: 0
+                });
+                labelBlock.add(labelText);
+                row.add(labelBlock);
+
+                const valueText = makeText(value, {
+                        fontSize: THEME.font.body,
+                        fontColor: THEME.colors.accent
                 });
 
-                sliderTrackContainer.add(sliderTrack);
+                const valueBlock = makeBlock({
+                    width: 0.08,
+                    height: 0.03,
+                    backgroundOpacity: 0
+                });
 
-                container.add(sliderTrackContainer);
+                valueBlock.add(valueText);
+                row.add(valueBlock);
 
-                return container;
+                return row;
             }
 
+            createSpeedRow(speed) {
+
+                const row = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.04,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "center",
+                    alignItems: "center"
+                });
+
+                const slower = this.createButton("-", { width: 0.04, backgroundOpacity: 1 });
+
+                const faster = this.createButton("+", {  width: 0.04, backgroundOpacity: 1 });
+
+                const value = this.createValueRow( "SPEED", speed );
+
+                row.add(slower.button);
+
+                row.add(value);
+                
+                row.add(faster.button);
+
+                return row;
+            }
+            
             createTrajectoryCard() {
+
                 const card = this.createCard("TRAJECTORY");
 
-                card.add(this.createButtonRow([
-                    "PREV",
-                    "PLAY",
-                    "NEXT"
-                ]));
+                card.add( this.createValueRow( "FRAME", "34 / 200" ));
 
-                // card.add(this.createSlider("FRAME", "0 / 200"));
-                // card.add(this.createSlider("SPEED", "1.00x"));
+                card.add( 
+                    this.createButtonRow([
+                        "PREV",
+                        "PLAY",
+                        "NEXT"
+                    ])
+                );
 
+                card.add( this.createSpeedRow( "1.25x"));
                 return card;
-
             }
 
             createFieldLabel(text) {
@@ -607,13 +622,26 @@
                 return card;
             }
 
+            createActionsCard() {
+
+                const card = this.createCard("ACTIONS");
+
+                const buttonRow = this.createButtonRow([
+                    "RECENTER",
+                    "CAPTURE",
+                    "SHARE"
+                ]);
+                card.add(buttonRow);
+
+                return card;
+            }
+
             build() {
                 this.root.add(this.createHeader());
 
-                const controlsCard = this.createCard("REPRESENTATION");
+                const representationCard = this.createCard("REPRESENTATION");
 
-                controlsCard.add(
-
+                representationCard.add(
                     this.createSegmentedGrid([
                         "BALL+STICK",
                         "SPACEFILL",
@@ -621,10 +649,11 @@
                         "FUTURE"
                     ])
                 );
-                // controlsCard.add(this.createDivider());
 
-                controlsCard.add(
+                const colorCard =
+                    this.createCard("COLOR SCHEME");
 
+                colorCard.add(
                     this.createSegmentedRow([
                         "CPK",
                         "ELEMENTAL",
@@ -632,13 +661,14 @@
                     ])
                 );
 
-                this.root.add(controlsCard);
+                this.root.add(representationCard);
+                this.root.add(colorCard);
 
                 this.root.add(this.createComponentsCard());
 
                 this.root.add(this.createTrajectoryCard());
 
-                this.root.add(this.createLoadCard());
+                this.root.add(this.createActionsCard());
             }
 
             attach(camera) {
