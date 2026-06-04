@@ -76,24 +76,27 @@
             contentWidth: 0.324,  // panelWidth minus horizontal padding (0.01 * 2)
             colors: {
                 background: new THREE.Color(0x121413), // dark gray
-                card: new THREE.Color(0x1a1c1b), // slightly lighter gray
-                border: new THREE.Color(0x3d4a3e), // muted green-gray for borders and dividers
+                card: new THREE.Color(0x282A29), // slightly lighter gray
+                border: new THREE.Color(0x333534), // muted green-gray for borders and dividers
                 accent: new THREE.Color(0x54e98a), // bright minty green for active elements and highlights
-                accentHover: new THREE.Color(0x6bfe9c), // lighter mint green for hovered states
+                accentHover: new THREE.Color(0x2ecc71), // lighter mint green for hovered states
                 text: new THREE.Color(0xe2e3e0),
-                textDim: new THREE.Color(0x869486),
+                textDim: new THREE.Color(0xbbcbbb),
                 danger: new THREE.Color(0xa64040),
+                rowbg: new THREE.Color(0x0d0f0e),
+                buttonbg: new THREE.Color(0x1a1c1b),
+
             },
 
             radius: {
-                panel: 0.01,
+                panel: 0.02,
                 card: 0.006,
                 button: 0.004,
             },
 
             font: {
                 title: 0.022,
-                section: 0.015,
+                section: 0.012,
                 body: 0.014,
                 small: 0.013,
             },
@@ -103,6 +106,7 @@
             chipHeight: 0.032,
             cardSpacing: 0.004,
             chipGap: 0.006,
+            buttonGap: 0.016,
         };
 
         /* ==================== HELPERS ==================================== */
@@ -173,7 +177,7 @@
                     padding: 0.01,
                     borderRadius: THEME.radius.panel,
                     backgroundColor: THEME.colors.background,
-                    backgroundOpacity: 0.96,
+                    backgroundOpacity: 1,
                     fontFamily: FONT_JSON,
                     fontTexture: FONT_PNG,
                     contentDirection: "column",
@@ -182,14 +186,14 @@
                 });
             }
 
-            createCard(title) {
+            createCard(title, haveBackground = false) {
                 const card = makeBlock({
                     width: THEME.cardWidth,
-                    padding: 0.008,
+                    padding: 0.006,
                     margin: 0.004,
                     borderRadius: THEME.radius.card,
                     backgroundColor: THEME.colors.card,
-                    backgroundOpacity: 0.92,
+                    backgroundOpacity: haveBackground ? 0.4 : 0,
                     contentDirection: "column",
                     justifyContent: "start",
                     alignItems: "center",
@@ -258,26 +262,20 @@
             }
 
             createButton(label, options = {}) {
-                const isHovered = options.hovered ?? false;
+            
                 const button = makeBlock({
                     width: options.width ?? 0.1,
                     height: options.height ?? 0.036,
-                    padding: THEME.buttonPadding,
-                    // borderWidth: 0.001,
-                    // borderRadius: THEME.radius.button,
-                    // borderColor: options.active
-                    //     ? THEME.colors.accent
-                    //     : THEME.colors.textDim,
-                    backgroundColor: options.active || isHovered
+                    padding: options.padding ?? THEME.buttonPadding,
+                    borderWidth: options.borderWidth ?? 0.001,
+                    borderRadius: THEME.radius.button,
+                    borderColor: options.active || options.hovered
                         ? THEME.colors.accentHover
-                        : THEME.colors.card,
-                    backgroundOpacity: options.backgroundOpacity ??
-                        isHovered ? 0.9
-                            : (
-                                options.active
-                                    ? 0.05
-                                    : 0.02
-                            ),                    
+                        : THEME.colors.border,
+                    backgroundColor: options.backgroundColor ?? (options.active || options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.buttonbg ),
+                    backgroundOpacity: options.active || options.hovered ? 0.1 : 0.95,                   
                     justifyContent: "center",
                     alignItems: "center",
                 });
@@ -285,7 +283,7 @@
                 const text = makeText(label, {
                     fontSize: options.fontSize ?? THEME.font.body,
                     fontColor: options.fontColor ?? 
-                        isHovered
+                        options.hovered
                             ? THEME.colors.background
                             : (
                                 options.active
@@ -298,14 +296,37 @@
                 return { button, text };
             }
 
-            createChip(label, active = false) {
+            createChip(label, options = {}) {
                 // Chips are smaller buttons used for toggles and filters such as CPK, ATMOS, etc.
-                return this.createButton(label, 
-                    {   width: 0.072, 
-                        height: THEME.chipHeight,
-                        fontSize: THEME.font.small,
-                        active 
-                    });
+
+                const button = makeBlock({
+                    width: options.width ?? 0.072,
+                    height: options.height ?? THEME.chipHeight,
+                    padding: THEME.buttonPadding,
+                    borderWidth: 0.001,
+                    borderRadius: THEME.radius.button,
+                    borderColor: options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.border,
+                    backgroundColor: options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.buttonbg,
+                    backgroundOpacity: options.active || options.hovered ? 0.1 : 0.95,                   
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                const text = makeText(label, {
+                    fontSize: options.fontSize ?? THEME.font.small,
+                    fontColor: options.fontColor ?? 
+                        (options.active
+                            ? THEME.colors.accent
+                            : THEME.colors.textDim
+                        )
+                });
+
+                button.add(text);
+                return { button, text };
             }
 
             createButtonRow(labels) {
@@ -313,14 +334,16 @@
                 const row = makeBlock({
                     width: THEME.contentWidth,
                     backgroundOpacity: 0,
+                    padding: 0.006,
                     contentDirection: "row",
                     justifyContent: "center",
                     alignItems: "center",
                 });
-
+                row.add(makeBlock({ width: THEME.buttonGap, height: 0.001, backgroundOpacity: 0 }));
                 labels.forEach((label) => {
-                    const { button } = this.createButton(label, { width: 0.09 });
+                    const { button } = this.createButton(label, { width: 0.09, borderWidth: 0.00 });
                     row.add(button);
+                    row.add(makeBlock({ width: THEME.buttonGap, height: 0.001, backgroundOpacity: 0 }));
                 });
 
                 return row;
@@ -341,13 +364,14 @@
                     ELEMENTAL: 0.12,
                     CUSTOM: 0.08,
                 };
-
+                row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
                 options.forEach((label, index) => {
                     const { button } = this.createButton(label, {
                         width: widths[label] ?? 0.09,
                         active: index === 0,
                     });
                     row.add(button);
+                    row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
                 });
 
                 return row;
@@ -371,8 +395,9 @@
                         contentDirection: "row",
                         justifyContent: "center",
                         alignItems: "center",
+                        padding: 0.003,
                     });
-
+                    row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
                     for (let offset = 0; offset < 2; offset++) {
                         const label = options[index + offset];
                         const { button } = this.createButton(label, {
@@ -380,6 +405,7 @@
                             active: label === "BALL+STICK",
                         });
                         row.add(button);
+                        row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
                     }
                     container.add(row);
                 }
@@ -408,7 +434,7 @@
                 });
 
                 const nameBlock = makeBlock({
-                    width: 0.25,
+                    width: 0.24,
                     height: 0.03,
                     padding: 0.003,
                     backgroundOpacity: 0,
@@ -422,8 +448,8 @@
                 });
 
                 const { button: toggleButton } = this.createButton(
-                    enabled ? "ON" : "OFF",
-                    { width: 0.045, height: 0.028, active: enabled }
+                    enabled ? " ON " : " OFF ",
+                    { width: 0.055, height: 0.028, active: enabled }
                 );
 
                 nameBlock.add(nameText);
@@ -472,6 +498,7 @@
                 card.add(this.createDivider());
 
                 card.add(this.createComponentGroup("Solvent", false, ["ATOMS", "BONDS", "H"]));
+                card.add(this.createDivider());
                 return card;
             }
 
@@ -481,6 +508,7 @@
                     width: 0.16, 
                     height: 0.03,
                     backgroundOpacity: 1,
+                    backgroundColor: THEME.colors.rowbg,
                     contentDirection: "row",
                     justifyContent: "center",
                     alignItems: "center"
@@ -520,23 +548,19 @@
 
                 const row = makeBlock({
                     width: THEME.contentWidth,
-                    height: 0.04,
+                    height: 0.06,
                     backgroundOpacity: 0,
                     contentDirection: "row",
                     justifyContent: "center",
                     alignItems: "center"
                 });
 
-                const slower = this.createButton("-", { width: 0.04, backgroundOpacity: 1 });
-
-                const faster = this.createButton("+", {  width: 0.04, backgroundOpacity: 1 });
-
+                const slower = this.createButton("-", { width: 0.04, backgroundColor: THEME.colors.rowbg });
+                const faster = this.createButton("+", {  width: 0.04, backgroundColor: THEME.colors.rowbg });
                 const value = this.createValueRow( "SPEED", speed );
 
                 row.add(slower.button);
-
                 row.add(value);
-                
                 row.add(faster.button);
 
                 return row;
@@ -544,15 +568,15 @@
             
             createTrajectoryCard() {
 
-                const card = this.createCard("TRAJECTORY");
+                const card = this.createCard("TRAJECTORY", true);
 
                 card.add( this.createValueRow( "FRAME", "34 / 200" ));
 
                 card.add( 
                     this.createButtonRow([
-                        "PREV",
-                        "PLAY",
-                        "NEXT"
+                        "[ PREV ]",
+                        "[ PLAY ]",
+                        "[ NEXT ]"
                     ])
                 );
 
@@ -643,10 +667,10 @@
 
                 representationCard.add(
                     this.createSegmentedGrid([
-                        "BALL+STICK",
-                        "SPACEFILL",
-                        "CARTOON",
-                        "FUTURE"
+                        "[ BALL+STICK ]",
+                        "[ SPACEFILL ]",
+                        "[ CARTOON ]",
+                        "[ FUTURE ]"
                     ])
                 );
 
