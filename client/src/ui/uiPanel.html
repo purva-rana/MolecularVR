@@ -62,11 +62,8 @@
 
         /* ==================== FONT ================================ */
 
-        const FONT_JSON =
-            "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.json";
-
-        const FONT_PNG =
-            "https://unpkg.com/three-mesh-ui@6.5.4/examples/assets/Roboto-msdf.png";
+        const FONT_JSON = "./../../public/fonts/JetBrainsMono-Regular-msdf.json"
+        const FONT_PNG = "./../../public/fonts/JetBrainsMono-Regular.png";
 
         /* ====================== THEME ================================= */
 
@@ -449,7 +446,7 @@
 
                 const { button: toggleButton } = this.createButton(
                     enabled ? " ON " : " OFF ",
-                    { width: 0.055, height: 0.028, active: enabled }
+                    { width: 0.06, height: 0.028, active: enabled }
                 );
 
                 nameBlock.add(nameText);
@@ -511,7 +508,7 @@
                     backgroundColor: THEME.colors.rowbg,
                     contentDirection: "row",
                     justifyContent: "center",
-                    alignItems: "center"
+                    alignItems: "start"
                 });
 
                 const labelText = makeText(label, {
@@ -548,15 +545,15 @@
 
                 const row = makeBlock({
                     width: THEME.contentWidth,
-                    height: 0.06,
+                    height: 0.05,
                     backgroundOpacity: 0,
                     contentDirection: "row",
                     justifyContent: "center",
                     alignItems: "center"
                 });
 
-                const slower = this.createButton("-", { width: 0.04, backgroundColor: THEME.colors.rowbg });
-                const faster = this.createButton("+", {  width: 0.04, backgroundColor: THEME.colors.rowbg });
+                const slower = this.createButton("-", { width: 0.04, height: 0.03, backgroundColor: THEME.colors.rowbg });
+                const faster = this.createButton("+", {  width: 0.04, height: 0.03, backgroundColor: THEME.colors.rowbg });
                 const value = this.createValueRow( "SPEED", speed );
 
                 row.add(slower.button);
