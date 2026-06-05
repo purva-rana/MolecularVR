@@ -200,8 +200,8 @@ export class World {
 
     // -- VR panel ----------------------------------------------------------------------------
     this.vrPanel = new MolecularUIPanel(this.moleculeController);
-    await this.vrPanel.waitForFonts();
     this.vrPanel.build();
+    await this.vrPanel.waitForFonts();
     // Dev: show panel in world space on the left so it is inspectable without a headset.
     this.vrPanel.placeDesktop(this.scene);
     this.vrPanel.show();
