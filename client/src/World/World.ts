@@ -199,6 +199,9 @@ export class World {
     );
 
     // -- VR panel ----------------------------------------------------------------------------
+    if(this.vrPanel){
+      this.vrPanel.dispose();
+    }
     this.vrPanel = new MolecularUIPanel(this.moleculeController);
     this.vrPanel.build();
     await this.vrPanel.waitForFonts();

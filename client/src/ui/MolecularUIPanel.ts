@@ -78,7 +78,7 @@ const BUTTON_GAP = 0.016;
 /* -- Desktop / VR spawn positions ---------------------------------------- */
 
 // Left side of scene, eye height, angled slightly toward viewer
-const DESKTOP_POSITION = new THREE.Vector3(-2.2, 1.35, -1.0);
+const DESKTOP_POSITION = new THREE.Vector3(-20, 1.35, -0.1);
 const DESKTOP_ROT_Y = 0.4;
 
 // Right of FOV in VR — offset from camera on sessionstart, not locked
@@ -164,13 +164,15 @@ export class MolecularUIPanel {
     }
     this.root.position.copy(DESKTOP_POSITION);
     this.root.rotation.set(0, DESKTOP_ROT_Y, 0);
+    this.root.scale.setScalar(35);
 
     // Refresh button: top-left corner, below FileUploadPanel (~y=1.8 at z=-1)
     if (this.refreshButton.parent !== scene) {
       scene.add(this.refreshButton);
     }
-    this.refreshButton.position.set(-2.45, 1.8, -1.0);
+    this.refreshButton.position.set(-10, 1.8, -0.1);
     this.refreshButton.rotation.set(0, DESKTOP_ROT_Y, 0);
+    this.refreshButton.scale.setScalar(35);
     this.refreshButton.visible = true;
   }
 
@@ -224,8 +226,32 @@ export class MolecularUIPanel {
   }
 
   dispose(): void {
+    // Traverse and dispose all geometries and materials to prevent GPU leaks
+    // and remove stale meshes from the scene render list.
+    const disposeBlock = (obj: THREE.Object3D) => {
+      obj.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.geometry?.dispose();
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            (mesh.material as THREE.Material)?.dispose();
+          }
+        }
+      });
+    };
+
+    disposeBlock(this.root);
     this.root.parent?.remove(this.root);
+
+    disposeBlock(this.refreshButton);
     this.refreshButton.parent?.remove(this.refreshButton);
+
+    this.interactables = [];
+    this.frameValueText = null;
+    this.speedValueText = null;
+    this.playButtonText = null;
   }
 
   /* -- Late binding --------------------------------------------------------- */
@@ -241,6 +267,8 @@ export class MolecularUIPanel {
       this.root.remove(actionsCard);
       this.root.add(trajectoryCard);
       this.root.add(actionsCard);
+      // Force a layout pass so the panel height settles before it is visible
+      void this.waitForFonts();
     } else if (this.frameValueText) {
       // Card already present — just update the frame count label
       const frameCount = player.getFrameCount();
@@ -497,7 +525,6 @@ export class MolecularUIPanel {
         const isActive = i === activeIndex;
         (buttonBlock as any).set({
           borderColor: isActive ? COLORS.accentHover : COLORS.border,
-          backgroundOpacity: isActive ? 0.1 : 0.95,
         });
         (labelText as any).set({
           fontColor: isActive ? COLORS.accent : COLORS.text,
@@ -567,7 +594,6 @@ export class MolecularUIPanel {
         const isActive = i === activeIndex;
         (buttonBlock as any).set({
           borderColor: isActive ? COLORS.accentHover : COLORS.border,
-          backgroundOpacity: isActive ? 0.1 : 0.95,
         });
         (labelText as any).set({
           fontColor: isActive ? COLORS.accent : COLORS.text,
@@ -759,7 +785,7 @@ export class MolecularUIPanel {
         padding: 0.003,
         backgroundOpacity: 0,
         justifyContent: "center",
-        alignItems: "start",
+        textAlign: "left",
       });
       nameBlock.add(
         text(displayName, { fontSize: FONT_SIZE.body, fontColor: COLORS.text }),
@@ -774,10 +800,10 @@ export class MolecularUIPanel {
         click: () => {
           masterEnabled = !masterEnabled;
           (toggleText as any).set({
-            content: masterEnabled ? " ON " : " OFF ",
+            content: masterEnabled ? " ON " : "OFF",
           });
           (toggleBlock as any).set({
-            backgroundOpacity: masterEnabled ? 0.1 : 0.95,
+            borderColor: masterEnabled ? COLORS.accentHover : COLORS.border,
           });
           (toggleText as any).set({
             fontColor: masterEnabled ? COLORS.accent : COLORS.text,
@@ -890,9 +916,16 @@ export class MolecularUIPanel {
         label: "[ PLAY ]",
         onClick: () => {
           if (!this.trajectoryPlayer) return;
-          this.trajectoryPlayer.play();
-          if (this.playButtonText) {
-            (this.playButtonText as any).set({ content: "[ PAUSE ]" });
+          if (this.trajectoryPlayer.getIsPlaying()) {
+            this.trajectoryPlayer.pause();
+            if (this.playButtonText) {
+              (this.playButtonText as any).set({ content: "[ PLAY ]" });
+            }
+          } else {
+            this.trajectoryPlayer.play();
+            if (this.playButtonText) {
+              (this.playButtonText as any).set({ content: "[ PAUSE ]" });
+            }
           }
         },
       },
@@ -1101,8 +1134,8 @@ export class MolecularUIPanel {
         (btn as any).set({ backgroundOpacity: 0.95 });
       },
       click: () => {
-        // Force a ThreeMeshUI re-layout pass
-        ThreeMeshUI.update();
+        // Re-run the convergence warmup to force a full layout reflow
+        void this.waitForFonts();
         console.log("[MolecularUIPanel] Refresh UI triggered");
       },
     };

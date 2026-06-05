@@ -79,13 +79,17 @@ export class TrajectoryPlayer {
     return this.frames.length;
   }
   getCurrentFrame(): number {
-    return this.currentFrameIndex;
+    return Math.floor(this.currentFrameIndex);
   }
 
   setFrame(index: number): void {
     if (index < 0 || index >= this.frames.length) return;
     this.currentFrameIndex = index;
     this.updateMeshPositions();
+  }
+
+  getIsPlaying(): boolean {
+    return this.isPlaying;
   }
 
   play(): void {
