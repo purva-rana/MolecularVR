@@ -36,8 +36,6 @@ import { SessionManager } from "../session/sessionManager";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -2.5); // right of molecule, eye height
-const VR_PANEL_ROT_Y = -0.3; // slight inward angle toward viewer
 
 export class World {
   private scene: THREE.Scene;
@@ -201,21 +199,12 @@ export class World {
     );
 
     // -- VR panel ----------------------------------------------------------------------------
-    this.vrPanel = new MolecularUIPanel(
-      this.moleculeController,
-      this.scene,
-      {
-        ambient: this.ambient,
-        hemi: this.hemi,
-        keyLight: this.keyLight,
-      },
-      // trajectoryPlayer,       // trajectoryPlayer wired in later via loadTrajectoryFromServer
-    );
-    this.scene.add(this.vrPanel.root);
-    this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
-    this.vrPanel.hide(); // start hidden, shown on XR session start
+    this.vrPanel = new MolecularUIPanel(this.moleculeController);
     await this.vrPanel.waitForFonts();
     this.vrPanel.build();
+    // Dev: show panel in world space on the left so it is inspectable without a headset.
+    this.vrPanel.placeDesktop(this.scene);
+    this.vrPanel.show();
     console.log("[World] VR Panel initialized");
 
     // -- Initialize interaction system ( Desktop + VR) ------------------------------
@@ -284,6 +273,10 @@ export class World {
       // Hide DOM controls - invisible inside a headset.
       // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = false;
+
+      // Move panel to right-of-FOV spawn position in scene (not camera-parented).
+      const xrCamera = this.renderer.xr.getCamera();
+      this.vrPanel.placeVR(this.scene, xrCamera);
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
@@ -295,9 +288,10 @@ export class World {
       // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
 
-      // Detach panel from camera and hide
-      this.camera.remove(this.vrPanel.root);
+      // Hide panel and restore desktop dev position.
       this.vrPanel.hide();
+      this.vrPanel.placeDesktop(this.scene);
+      this.vrPanel.show();
 
       // Restore molecule position for desktop mode
       this.moleculeController.group.position.set(0, 0, 0);
@@ -402,7 +396,7 @@ export class World {
         _isTrajectoryTicker: true,
       });
       this.ui?.activateTrajectoryControls(trajectoryPlayer);
-      // this.vrPanel?.setTrajectoryPlayer(trajectoryPlayer); // uncomment when VR panel supports late binding
+      this.vrPanel?.setTrajectoryPlayer(trajectoryPlayer);
 
       console.log(`[World] Trajectory active — ${frames.length} frames`);
     } catch (err) {
