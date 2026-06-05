@@ -222,6 +222,10 @@ export class World {
         this.vrPanel?.updateAtomInfo(index, this.moleculeController.getAtoms());
       },
     );
+    // Wire desktop mouse clicks for VR panel buttons
+    this.interaction.setVRPanelInteractables(
+      () => this.vrPanel?.interactables ?? [],
+    );
     console.log("[World] Interaction system initialized");
 
     // -- XR controllers -----------------------------------------------------------
