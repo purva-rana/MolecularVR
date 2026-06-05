@@ -32,7 +32,11 @@
 
 import * as THREE from "three";
 import ThreeMeshUI from "three-mesh-ui";
-import type { MoleculeController } from "../World/MoleculeController";
+import type {
+  MoleculeController,
+  SubsetLayer,
+} from "../World/MoleculeController";
+import { CARTOON_POLYMER_LAYERS } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
 import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
 
@@ -197,8 +201,10 @@ export class MolecularUIPanel {
     this.root.add(this.buildHeader());
     this.root.add(this.buildRepresentationCard());
     this.root.add(this.buildColorCard());
-    this.root.add(this.buildComponentsCard());
-    this.root.add(this.buildTrajectoryCard());
+    this.root.add(this.buildDynamicComponentsCard());
+    if (this.trajectoryPlayer) {
+      this.root.add(this.buildTrajectoryCard());
+    }
     this.root.add(this.buildActionsCard());
 
     console.log(
@@ -225,9 +231,18 @@ export class MolecularUIPanel {
   /* -- Late binding --------------------------------------------------------- */
 
   setTrajectoryPlayer(player: TrajectoryPlayer): void {
+    const wasNull = this.trajectoryPlayer === null;
     this.trajectoryPlayer = player;
-    // Patch the frame count label if the trajectory card is already built
-    if (this.frameValueText) {
+
+    if (wasNull) {
+      // Trajectory card wasn't added at build time — insert it before the actions card
+      const actionsCard = this.root.children[this.root.children.length - 1];
+      const trajectoryCard = this.buildTrajectoryCard();
+      this.root.remove(actionsCard);
+      this.root.add(trajectoryCard);
+      this.root.add(actionsCard);
+    } else if (this.frameValueText) {
+      // Card already present — just update the frame count label
       const frameCount = player.getFrameCount();
       (this.frameValueText as any).set({ content: `0 / ${frameCount - 1}` });
     }
@@ -636,56 +651,88 @@ export class MolecularUIPanel {
     return card;
   }
 
-  /* -- Components card ----------------------------------------------------- */
+  /* -- Components card — dynamic, built from detected layers --------------- */
 
-  private buildComponentsCard(): ThreeMeshUI.Block {
+  private buildDynamicComponentsCard(): ThreeMeshUI.Block {
     const card = this.buildCard("COMPONENTS");
 
-    const groups: Array<{
-      name: string;
-      enabled: boolean;
-      chips: Array<{
-        label: string;
-        type: "atoms" | "bonds" | "H" | "cartoon";
-      }>;
-    }> = [
-      {
-        name: "PROTEIN",
-        enabled: true,
-        chips: [
-          { label: "ATOMS", type: "atoms" },
-          { label: "BONDS", type: "bonds" },
-          { label: "H", type: "H" },
-          { label: "CART", type: "cartoon" },
-        ],
-      },
-      {
-        name: "LIGAND",
-        enabled: true,
-        chips: [
-          { label: "ATOMS", type: "atoms" },
-          { label: "BONDS", type: "bonds" },
-          { label: "H", type: "H" },
-        ],
-      },
-      {
-        name: "SOLVENT",
-        enabled: false,
-        chips: [
-          { label: "ATOMS", type: "atoms" },
-          { label: "BONDS", type: "bonds" },
-          { label: "H", type: "H" },
-        ],
-      },
-    ];
+    const allLayers = this.controller.getSubsetLayers();
 
-    const layerMap: Record<string, string> = {
-      PROTEIN: "protein",
-      LIGAND: "ligand",
-      SOLVENT: "water",
+    // Separate base layers from _h hydrogen layers
+    const baseLayers = allLayers.filter(
+      (l) => !l.endsWith("_h"),
+    ) as SubsetLayer[];
+    const hydrogenSet = new Set(allLayers.filter((l) => l.endsWith("_h")));
+
+    const LAYER_ORDER = [
+      "protein",
+      "dna",
+      "rna",
+      "ligand",
+      "saccharide",
+      "lipid",
+      "water",
+      "ion",
+      "solvent",
+      "other",
+    ];
+    const LAYER_LABELS: Record<string, string> = {
+      protein: "PROTEIN",
+      dna: "DNA",
+      rna: "RNA",
+      ligand: "LIGAND",
+      saccharide: "SACCH",
+      lipid: "LIPID",
+      water: "WATER",
+      ion: "ION",
+      solvent: "SOLVENT",
+      other: "OTHER",
     };
 
-    groups.forEach((group, groupIndex) => {
+    const sortedBase = [...baseLayers].sort((a, b) => {
+      const ai = LAYER_ORDER.indexOf(a as string);
+      const bi = LAYER_ORDER.indexOf(b as string);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
+
+    if (sortedBase.length === 0) {
+      // Nothing detected yet — show placeholder
+      const placeholder = this.buildCard("COMPONENTS");
+      const row = block({
+        width: CONTENT_WIDTH,
+        height: 0.03,
+        backgroundOpacity: 0,
+        justifyContent: "center",
+        alignItems: "center",
+      });
+      row.add(
+        text("NO COMPONENTS", {
+          fontSize: FONT_SIZE.small,
+          fontColor: COLORS.textDim,
+        }),
+      );
+      placeholder.add(row);
+      return placeholder;
+    }
+
+    sortedBase.forEach((baseLayer, groupIndex) => {
+      const displayName =
+        LAYER_LABELS[baseLayer as string] ??
+        (baseLayer as string).toUpperCase();
+      const isPolymer = CARTOON_POLYMER_LAYERS.has(baseLayer as any);
+      const hasHydrogens = hydrogenSet.has(`${baseLayer}_h` as SubsetLayer);
+
+      type ChipDef = {
+        label: string;
+        type: "atoms" | "bonds" | "H" | "cartoon";
+      };
+      const chips: ChipDef[] = [
+        { label: "ATOMS", type: "atoms" },
+        { label: "BONDS", type: "bonds" },
+      ];
+      if (hasHydrogens) chips.push({ label: "H", type: "H" });
+      if (isPolymer) chips.push({ label: "CART", type: "cartoon" });
+
       const container = block({
         width: CONTENT_WIDTH,
         padding: 0.001,
@@ -696,7 +743,7 @@ export class MolecularUIPanel {
         alignItems: "center",
       });
 
-      // -- Header row with name + ON/OFF toggle --------------------------------
+      // Header row: name + ON/OFF toggle
       const headerRow = block({
         width: CONTENT_WIDTH,
         height: 0.03,
@@ -715,21 +762,12 @@ export class MolecularUIPanel {
         alignItems: "start",
       });
       nameBlock.add(
-        text(group.name, {
-          fontSize: FONT_SIZE.body,
-          fontColor: COLORS.text,
-        }),
+        text(displayName, { fontSize: FONT_SIZE.body, fontColor: COLORS.text }),
       );
 
-      // Master toggle
-      let masterEnabled = group.enabled;
+      let masterEnabled = true;
       const { buttonBlock: toggleBlock, labelText: toggleText } =
-        this.buildButton(masterEnabled ? " ON " : " OFF ", {
-          width: 0.06,
-          height: 0.028,
-          active: masterEnabled,
-        });
-
+        this.buildButton(" ON ", { width: 0.06, height: 0.028, active: true });
       toggleBlock.userData = {
         hover: () => {},
         unhover: () => {},
@@ -744,11 +782,9 @@ export class MolecularUIPanel {
           (toggleText as any).set({
             fontColor: masterEnabled ? COLORS.accent : COLORS.text,
           });
-          const layer = layerMap[group.name] as any;
-          if (layer) this.controller.setSubsetVisible(layer, masterEnabled);
+          this.controller.setSubsetVisible(baseLayer, masterEnabled);
         },
       };
-
       this.interactables.push({
         block: toggleBlock,
         onSelect: () => toggleBlock.userData.click(),
@@ -758,7 +794,7 @@ export class MolecularUIPanel {
       headerRow.add(toggleBlock);
       container.add(headerRow);
 
-      // -- Chip row for sub-type toggles ----------------------------------------
+      // Chip row
       const chipRow = block({
         width: CONTENT_WIDTH,
         padding: 0.005,
@@ -768,15 +804,11 @@ export class MolecularUIPanel {
         alignItems: "center",
       });
 
-      group.chips.forEach((chip) => {
-        let chipActive = group.enabled;
-        const { chipBlock, labelText: chipLabelText } = this.buildChip(
-          chip.label,
-          {
-            active: chipActive,
-          },
-        );
-
+      chips.forEach((chip) => {
+        let chipActive = true;
+        const { chipBlock, labelText: chipLabel } = this.buildChip(chip.label, {
+          active: true,
+        });
         chipBlock.userData = {
           hover: () => {},
           unhover: () => {},
@@ -785,40 +817,36 @@ export class MolecularUIPanel {
             (chipBlock as any).set({
               backgroundOpacity: chipActive ? 0.1 : 0.95,
             });
-            (chipLabelText as any).set({
+            (chipLabel as any).set({
               fontColor: chipActive ? COLORS.accent : COLORS.textDim,
             });
-
-            const layer = layerMap[group.name] as any;
-            if (!layer) return;
-
             if (chip.type === "atoms")
-              this.controller.setSubsetAtomsEnabled(layer, chipActive);
+              this.controller.setSubsetAtomsEnabled(baseLayer, chipActive);
             else if (chip.type === "bonds")
-              this.controller.setSubsetBondsEnabled(layer, chipActive);
+              this.controller.setSubsetBondsEnabled(baseLayer, chipActive);
             else if (chip.type === "cartoon")
-              this.controller.setSubsetCartoonEnabled(layer, chipActive);
-            // H chips map to the _h hydrogen layer
+              this.controller.setSubsetCartoonEnabled(
+                baseLayer as any,
+                chipActive,
+              );
             else if (chip.type === "H")
-              this.controller.setSubsetVisible(`${layer}_h` as any, chipActive);
+              this.controller.setSubsetVisible(
+                `${baseLayer}_h` as SubsetLayer,
+                chipActive,
+              );
           },
         };
-
         this.interactables.push({
           block: chipBlock,
           onSelect: () => chipBlock.userData.click(),
         });
-
         chipRow.add(chipBlock);
         chipRow.add(spacer(CHIP_GAP));
       });
 
       container.add(chipRow);
-
-      if (groupIndex < groups.length - 1) {
+      if (groupIndex < sortedBase.length - 1)
         container.add(this.buildDivider());
-      }
-
       card.add(container);
     });
 
