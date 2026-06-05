@@ -54,6 +54,7 @@ const CONTENT_WIDTH = 0.324; // PANEL_WIDTH minus 0.01 * 2 padding
 const COLORS = {
   background: new THREE.Color(0x121413),
   card: new THREE.Color(0x282a29),
+  trajectoryCard: new THREE.Color(0x0d1f14), // dark green tint — visually distinct from card bg
   border: new THREE.Color(0x333534),
   accent: new THREE.Color(0x54e98a),
   accentHover: new THREE.Color(0x2ecc71),
@@ -78,7 +79,7 @@ const BUTTON_GAP = 0.016;
 /* -- Desktop / VR spawn positions ---------------------------------------- */
 
 // Left side of scene, eye height, angled slightly toward viewer
-const DESKTOP_POSITION = new THREE.Vector3(-20, 1.35, -0.1);
+const DESKTOP_POSITION = new THREE.Vector3(-35, 1.35, -0.1);
 const DESKTOP_ROT_Y = 0.4;
 
 // Right of FOV in VR — offset from camera on sessionstart, not locked
@@ -170,7 +171,7 @@ export class MolecularUIPanel {
     if (this.refreshButton.parent !== scene) {
       scene.add(this.refreshButton);
     }
-    this.refreshButton.position.set(-10, 1.8, -0.1);
+    this.refreshButton.position.set(-25, 1.8, -0.1);
     this.refreshButton.rotation.set(0, DESKTOP_ROT_Y, 0);
     this.refreshButton.scale.setScalar(35);
     this.refreshButton.visible = true;
@@ -340,8 +341,8 @@ export class MolecularUIPanel {
       padding: 0.006,
       margin: CARD_SPACING,
       borderRadius: RADIUS.card,
-      backgroundColor: COLORS.card,
-      backgroundOpacity: hasBackground ? 0.4 : 0,
+      backgroundColor: hasBackground ? COLORS.trajectoryCard : COLORS.card,
+      backgroundOpacity: hasBackground ? 0.9 : 0,
       contentDirection: "column",
       justifyContent: "start",
       alignItems: "center",
@@ -398,6 +399,7 @@ export class MolecularUIPanel {
       padding:
         opts.borderWidth !== undefined ? opts.borderWidth : BUTTON_PADDING,
       borderWidth: opts.borderWidth ?? 0.001,
+      borderOpacity: 1,
       borderRadius: RADIUS.button,
       borderColor: isActive || isHovered ? COLORS.accentHover : COLORS.border,
       backgroundColor:
@@ -434,6 +436,7 @@ export class MolecularUIPanel {
       height: CHIP_HEIGHT,
       padding: BUTTON_PADDING,
       borderWidth: 0.001,
+      borderOpacity: 1,
       borderRadius: RADIUS.button,
       borderColor: COLORS.border,
       backgroundColor: COLORS.buttonBg,
