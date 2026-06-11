@@ -69,7 +69,7 @@ const RADIUS = { panel: 0.02, card: 0.006, button: 0.004 };
 
 const FONT_SIZE = { title: 0.022, section: 0.012, body: 0.014, small: 0.013 };
 
-const BUTTON_HEIGHT = 0.042;
+// const BUTTON_HEIGHT = 0.042;
 const BUTTON_PADDING = 0.006;
 const CHIP_HEIGHT = 0.032;
 const CARD_SPACING = 0.004;

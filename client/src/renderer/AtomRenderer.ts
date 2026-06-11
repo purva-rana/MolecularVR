@@ -5,7 +5,7 @@ const VISUAL_SCALE = 1.5;
 // Threshold below which a scale component is considered "zero-scaled" (hidden).
 // Using a small epsilon rather than strict 0 to handle floating-point residue
 // from decompose/recompose cycles in the trajectory player.
-const HIDDEN_SCALE_THRESHOLD = 1e-6;
+// const HIDDEN_SCALE_THRESHOLD = 1e-6;
 
 export class AtomRenderer {
   public mesh: THREE.InstancedMesh;

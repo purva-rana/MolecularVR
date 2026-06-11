@@ -273,7 +273,7 @@ export class BondRenderer {
    * Prefer applyBondInstanceVisibility for new code.
    */
   applyAtomAndBondVisibility(
-    atomSphereVisible: boolean[],
+    // atomSphereVisible: boolean[],
     bondInstanceEnabled: boolean[],
   ): void {
     // Merge: a half-instance shows only when its own flag is on.

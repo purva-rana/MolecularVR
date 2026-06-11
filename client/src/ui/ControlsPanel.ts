@@ -569,32 +569,23 @@ export class ControlsPanel {
     const rows: Array<[string, string, boolean?]> = [
       ["Atom", atom.atomName ?? "", false],
       ["Residue", `${atom.residueName ?? ""} ${atom.residueSeq ?? ""}`, true],
-      ["Chain", atom.chainId ?? "", false],
-      ...(atom.bFactor != null && isFinite(atom.bFactor)
-        ? [
-            ["B-factor", atom.bFactor.toFixed(2), false] as [
-              string,
-              string,
-              boolean,
-            ],
-          ]
-        : []),
-      ...(atom.occupancy != null && isFinite(atom.occupancy)
-        ? [
-            ["Occupancy", atom.occupancy.toFixed(2), false] as [
-              string,
-              string,
-              boolean,
-            ],
-          ]
-        : []),
-    ].filter(([, v]) => v !== "");
+      ["Chain", atom.chainId ?? "", false]
+    ];
+    if (atom.bFactor != null && isFinite(atom.bFactor)) {
+      rows.push(["B-factor", atom.bFactor.toFixed(2), false])
+    }
+
+    if (atom.occupancy != null && isFinite(atom.occupancy)) {
+      rows.push(["Occupancy", atom.occupancy.toFixed(2), false]);
+    }
+  
+    const filteredRows = rows.filter(([, v]) => v !== "");
 
     el.innerHTML = `
       <div class="mvr-atom-chip">${atom.element ?? "?"}</div>
       <div class="mvr-atom-index">index ${index}</div>
       <table class="mvr-atom-table">
-        ${rows
+        ${filteredRows
           .map(
             ([label, value, hi]) => `
           <tr>

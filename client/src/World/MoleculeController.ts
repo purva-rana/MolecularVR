@@ -159,7 +159,6 @@ export class MoleculeController {
   private parser = new MolstarParser();
 
   private atoms: Atom[] = [];
-  private centeredAtoms: Atom[] = [];
   private bonds: Bond[] = [];
   private ssPerResidue: SecondaryStructureCode[] | null = null;
 
@@ -310,7 +309,6 @@ export class MoleculeController {
       this.atomRenderer,
       this.bondRenderer,
       this.cartoonRenderer,
-      this.centroid,
     );
     this.trajectoryPlayer.syncAtomVisible(
       this.atomSphereVisible,
@@ -328,7 +326,6 @@ export class MoleculeController {
       this.atomRenderer,
       this.bondRenderer,
       this.cartoonRenderer,
-      this.centroid,
     );
     this.trajectoryPlayer.syncAtomVisible(
       this.atomSphereVisible,
@@ -347,12 +344,12 @@ export class MoleculeController {
     this.atomRenderer.mesh.position.set(0, 0, 0);
     this.bondRenderer.mesh.position.set(0, 0, 0);
     this.group.position.set(-center.x, -center.y, -center.z);
-    this.centeredAtoms = this.atoms.map((a) => ({
-      ...a,
-      x: a.x - center.x,
-      y: a.y - center.y,
-      z: a.z - center.z,
-    }));
+    // this.centeredAtoms = this.atoms.map((a) => ({
+    //   ...a,
+    //   x: a.x - center.x,
+    //   y: a.y - center.y,
+    //   z: a.z - center.z,
+    // }));
   }
 
   // ── Accessors ─────────────────────────────────────────────────────────────
@@ -903,11 +900,11 @@ export class MoleculeController {
    * child toggles). Retained only for documentation; no current call sites.
    * Safe to remove once confirmed stable.
    */
-  private _anyPolymerMasterVisible(): boolean {
-    return Array.from(CARTOON_POLYMER_LAYERS).some(
-      (pl) => this.toggleState.get(pl)?.master ?? false,
-    );
-  }
+  // private _anyPolymerMasterVisible(): boolean {
+  //   return Array.from(CARTOON_POLYMER_LAYERS).some(
+  //     (pl) => this.toggleState.get(pl)?.master ?? false,
+  //   );
+  // }
 
   /**
    * Releases all GPU resources and stops the trajectory player.
@@ -926,7 +923,6 @@ export class MoleculeController {
 
     this.ssPerResidue = null;
     this.atoms = [];
-    this.centeredAtoms = [];
     this.bonds = [];
     this.atomLayer = [];
     this.atomSphereVisible = [];

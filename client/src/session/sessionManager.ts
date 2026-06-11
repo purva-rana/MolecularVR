@@ -21,7 +21,7 @@ const SESSION_STORAGE_KEY = "molecularvr_session_id";
 const POLL_INTERVAL_MS = 1500;
 
 export class SessionManager {
-  private sessionId: string | null = null;
+  // private sessionId: string | null = null;
 
   // Compute a deterministic session ID from file metadata.
   // Same files on any device → same ID → hits cached parse result.
@@ -58,12 +58,12 @@ export class SessionManager {
 
   storeSessionId(sessionId: string): void {
     localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
-    this.sessionId = sessionId;
+    // this.sessionId = sessionId;
   }
 
   clearStoredSession(): void {
     localStorage.removeItem(SESSION_STORAGE_KEY);
-    this.sessionId = null;
+    // this.sessionId = null;
   }
 
   // Check server for existing session status (used on refresh).

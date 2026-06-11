@@ -18,7 +18,6 @@ export class TrajectoryPlayer {
   private atomRenderer: AtomRenderer;
   private bondRenderer: BondRenderer;
   private cartoonRenderer: CartoonRenderer | null;
-  private centroid: THREE.Vector3;
 
   /**
    * Per-atom visibility flags — a reference to MoleculeController.atomSphereVisible[].
@@ -42,12 +41,10 @@ export class TrajectoryPlayer {
     atomRenderer: AtomRenderer,
     bondRenderer: BondRenderer,
     cartoonRenderer: CartoonRenderer | null,
-    centroid: THREE.Vector3,
   ) {
     this.atomRenderer = atomRenderer;
     this.bondRenderer = bondRenderer;
     this.cartoonRenderer = cartoonRenderer;
-    this.centroid = centroid;
   }
 
   /**
