@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { VRButton } from "three/addons/webxr/VRButton.js";
+// import { VRButton } from "three/addons/webxr/VRButton.js";
 import ThreeMeshUI from "three-mesh-ui";
 
 import { createCamera } from "./baseComponents/camera";
@@ -9,11 +9,12 @@ import { Loop } from "./Loop";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { MoleculeController } from "./MoleculeController";
-// import { Cube } from "../components/Cube";
+import { Cube } from "../components/Cube";
 import { InteractionSystem } from "./InteractionSystem";
 import { UISystem } from "../ui/UISystem";
 import { MolecularUIPanel } from "../ui/MolecularUIPanel";
 import { KeyboardSystem } from "./KeyboardSystem";
+import { SessionManager } from "../session/sessionManager";
 
 // -- VR Controls design ---------------------------------------------------------------------
 //
@@ -35,8 +36,6 @@ import { KeyboardSystem } from "./KeyboardSystem";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-const VR_PANEL_POS = new THREE.Vector3(0, 1.35, -2.5); // right of molecule, eye height
-const VR_PANEL_ROT_Y = -0.3; // slight inward angle toward viewer
 
 export class World {
   private scene: THREE.Scene;
@@ -47,9 +46,11 @@ export class World {
   private keyboard: KeyboardSystem;
 
   private moleculeController!: MoleculeController;
+  private defaultCube: Cube | null = null;
   private interaction!: InteractionSystem;
   private ui!: UISystem;
   private vrPanel!: MolecularUIPanel;
+  private sessionManager = new SessionManager();
 
   private ambient!: THREE.AmbientLight;
   private hemi!: THREE.HemisphereLight;
@@ -87,8 +88,8 @@ export class World {
     container.append(this.renderer.domElement);
 
     //vr button
-    this.VRButton = VRButton.createButton(this.renderer);
-    document.body.appendChild(this.VRButton);
+    // this.VRButton = VRButton.createButton(this.renderer);
+    // document.body.appendChild(this.VRButton);
 
     this.loop = new Loop(this.camera, this.scene, this.renderer);
 
@@ -112,53 +113,101 @@ export class World {
     // Window Resizer
     window.addEventListener("resize", this.onResizeBound);
     this.onResize(); // set initial size
-    this.init(container);
+
+    // this.init(container); // init() called externally from main.ts after file selection
+
+    // Default cube shown until a molecule is loaded
+    this.defaultCube = new Cube();
+    this.scene.add(this.defaultCube.mesh);
+    this.loop.updatables.push(this.defaultCube);
   }
 
-  private async init(container: HTMLElement) {
-    console.log("[World] Initializing...");
-
-    // -- Molecule loading -----------------------------------------------------------
+  /** Initialise only the DOM UI (toolbar + panels) without loading any molecule.
+   *  Call this on page load so the user sees the 3D viewport immediately.
+   */
+  initUI(container: HTMLElement): void {
     this.moleculeController = new MoleculeController(this.scene);
 
-    // Fetch molecule file
-    const topologyResponse = await fetch("abeta_10ns.gro");
-    const topologyBlob = await topologyResponse.blob();
-    const topologyFile = new File([topologyBlob], "abeta_10ns.gro");
+    this.ui = new UISystem(
+      container,
+      this.moleculeController,
+      this.renderer,
+      this.camera,
+      this.scene,
+      { ambient: this.ambient, hemi: this.hemi, keyLight: this.keyLight },
+      () => this.resetView(),
+    );
+    this.ui.init();
+    const uiTicker = this.ui.getTicker() as any;
+    uiTicker._isUiTicker = true;
+    this.loop.updatables.push(uiTicker);
+  }
 
-    // Load trajectory
-    await this.moleculeController.loadFromFile(topologyFile); // topology only
-    await this.moleculeController.loadTrajectoryFromJSON("trajectory.json");
-    console.log("[World] MoleculeController created with trajectory");
+  async init(
+    container: HTMLElement,
+    topologyFile: File,
+    trajectoryFile: File | null,
+    sessionId: string,
+  ) {
+    console.log("[World] Initializing...");
 
-    // Add trajectory player to animation loop
-    const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();
-    // trajectoryPlayer.play(); // start playing immediately, can add UI controls later to pause/seek
-    if (trajectoryPlayer) {
-      this.loop.updatables.push({
-        tick: () => trajectoryPlayer.tick(),
-      });
+    // Dispose the default cube now that a real molecule is loading
+    if (this.defaultCube) {
+      this.scene.remove(this.defaultCube.mesh);
+      this.defaultCube.mesh.geometry.dispose();
+      (this.defaultCube.mesh.material as THREE.Material).dispose();
+      this.defaultCube = null;
     }
 
-    // -- VR panel (built before session starts so fonts preload )-----------------
-    this.vrPanel = new MolecularUIPanel(
-      this.moleculeController,
-      this.scene,
-      {
-        ambient: this.ambient,
-        hemi: this.hemi,
-        keyLight: this.keyLight,
-      },
-      trajectoryPlayer,
+    // -- Dispose previous molecule before loading the new one --------------------
+    // Strip any trajectory tickers pushed during the previous load so they don't
+    // accumulate across reloads. The UI ticker is marked _isUiTicker and survives.
+    // The OrbitControls ticker at index 0 has no _isUiTicker flag but is also not
+    // a trajectory ticker — keep everything that isn't explicitly a trajectory ticker.
+    this.loop.updatables = this.loop.updatables.filter(
+      (u: any) => u._isTrajectoryTicker !== true,
     );
-    this.scene.add(this.vrPanel.root);
-    // this.vrPanel.setTrajectoryPlayer(trajectoryPlayer);
-    this.vrPanel.placeInWorld(VR_PANEL_POS, VR_PANEL_ROT_Y);
-    this.vrPanel.hide(); // start hidden, shown on XR session start
 
-    await this.vrPanel.waitForFonts();
+    if (this.moleculeController) {
+      // dispose() stops the trajectory player, clears cartoon renderer, GPU state.
+      this.moleculeController.dispose();
+      this.moleculeController = new MoleculeController(this.scene);
+    } else {
+      this.moleculeController = new MoleculeController(this.scene);
+    }
+
+    await this.moleculeController.loadFromFile(topologyFile);
+    console.log("[World] Topology loaded — static structure visible");
+
+    // Re-point UISystem callbacks to the fresh controller instance
+    this.ui?.setMoleculeController(this.moleculeController);
+    // Tell the UI panels the active structure name + refresh subset toggles
+    this.ui?.setActiveStructureName(topologyFile.name);
+    this.ui?.refreshSubsetToggles();
+
+    // Re-point InteractionSystem to the new atom mesh and new MoleculeController.
+    // Without this, clicks after a reload raycst against the disposed mesh and invoke
+    // handleAtomSelection on the old controller whose atoms array is empty, causing
+    // "Cannot read properties of undefined (reading 'element')".
+    this.interaction?.updateTarget(
+      this.moleculeController.getAtomRenderer().mesh,
+      (index) => {
+        this.moleculeController.handleAtomSelection(index);
+        this.ui?.updateAtomInspector(index, this.moleculeController.getAtoms());
+        this.vrPanel?.updateAtomInfo(index, this.moleculeController.getAtoms());
+      },
+    );
+
+    // -- VR panel ----------------------------------------------------------------------------
+    if(this.vrPanel){
+      this.vrPanel.dispose();
+    }
+    this.vrPanel = new MolecularUIPanel(this.moleculeController);
     this.vrPanel.build();
-
+    await this.vrPanel.waitForFonts();
+    // Dev: show panel in world space on the left so it is inspectable without a headset.
+    // this.vrPanel.placeDesktop(this.scene);
+    // this.vrPanel.show();
     console.log("[World] VR Panel initialized");
 
     // -- Initialize interaction system ( Desktop + VR) ------------------------------
@@ -168,24 +217,26 @@ export class World {
     );
 
     this.interaction.initialize(
-      // this.moleculeController.getAtoms(),
       this.moleculeController.getAtomRenderer().mesh,
       (index) => {
         this.moleculeController.handleAtomSelection(index);
         // Update both DOM panel (desktop) and VR mesh panel
-        this.ui?.updateInfoPanel(index, this.moleculeController.getAtoms());
+        this.ui?.updateAtomInspector(index, this.moleculeController.getAtoms());
         this.vrPanel?.updateAtomInfo(index, this.moleculeController.getAtoms());
       },
     );
-
+    // Wire desktop mouse clicks for VR panel buttons
+    this.interaction.setVRPanelInteractables(
+      () => this.vrPanel?.interactables ?? [],
+    );
     console.log("[World] Interaction system initialized");
 
-    // XR controller setup
-    // VR Controller 0 - trigger for atom selection and grabbing, grip for scaling
+    // -- XR controllers -----------------------------------------------------------
+
+    // VR Controller 0 - trigger for atom selection and grabbing, squeeze for scaling
     const xrController0 = this.renderer.xr.getController(0);
     this.scene.add(xrController0);
     this.interaction.initXRController(xrController0);
-    // VR controller 0 — squeeze for molecule scaling
     this.initVRMoleculeControls(xrController0);
     this.addControllerRay(xrController0);
 
@@ -195,7 +246,6 @@ export class World {
     this.interaction.initXRController(xrController1);
     this.addControllerRay(xrController1);
     this.initVRMoleculeControls(xrController1);
-
     console.log("[World] XR controllers initialized");
 
     // -- VR panel raycasting — wired into Loop so it works in both desktop + VR modes --------------------------------------
@@ -203,25 +253,20 @@ export class World {
       tick: () => this.tickVRPanel([xrController0, xrController1]),
     });
 
-    // -- ui manager (DOM) ------------------------------------------------------
-    this.ui = new UISystem(
-      container,
-      this.moleculeController,
-      this.scene,
-      {
-        ambient: this.ambient,
-        hemi: this.hemi,
-        keyLight: this.keyLight,
-      },
-      trajectoryPlayer,
-    );
-    this.ui.init();
-    console.log("[World] DOM UI system initialized");
+    console.log("[World] DOM UI system already initialized");
 
-    // -- Developer watermark ------------------------------------------------------
-    this.addDevCredit(container);
+    // (ui ticker registered in initUI())
 
-    // -- Dual-mode: swap DOM ↔ in-world UI on XR session events -----------------
+    // -- Trajectory: fetch from server async (if trajectory was uploaded) ---------
+    if (trajectoryFile) {
+      // Trajectory path: poll until done, then SS + frames arrive together
+      void this.loadTrajectoryFromServer(sessionId);
+    } else {
+      // Topology-only path: fire SS request immediately, unlock cartoon when done
+      void this.loadSecondaryStructureForTopology(topologyFile);
+    }
+
+    // -- XR session events -----------------------------------------------------------------
     this.renderer.xr.addEventListener("sessionstart", () => {
       const session = this.renderer.xr.getSession();
       // Prevent XRWebGLBinding construction on emulator
@@ -233,14 +278,12 @@ export class World {
       console.log("[World] XR session started");
 
       // Hide DOM controls - invisible inside a headset.
-      this.ui.setDOMPanelVisible(true);
+      // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = false;
 
-      // Attach panel to camera for VR (screen-space relative)
-      // this.camera.add(this.vrPanel.root);
-      // this.vrPanel.root.position.set(0.35, -0.1, -0.6); // Right of center, slightly down, in front
-      // this.vrPanel.root.rotation.set(0, -0.2, 0); // Slight angle inward
-
+      // Move panel to right-of-FOV spawn position in scene (not camera-parented).
+      const xrCamera = this.renderer.xr.getCamera();
+      this.vrPanel.placeVR(this.scene, xrCamera);
       this.vrPanel.show();
 
       // Position camera reference so molecule is in front, not inside
@@ -249,13 +292,13 @@ export class World {
 
     this.renderer.xr.addEventListener("sessionend", () => {
       console.log("[World] XR session ended");
-      this.ui.setDOMPanelVisible(true);
+      // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
 
-      // Detach panel from camera and hide
-      this.camera.remove(this.vrPanel.root);
-
+      // Hide panel and restore desktop dev position.
       this.vrPanel.hide();
+      this.vrPanel.placeDesktop(this.scene);
+      this.vrPanel.show();
 
       // Restore molecule position for desktop mode
       this.moleculeController.group.position.set(0, 0, 0);
@@ -267,7 +310,7 @@ export class World {
     });
 
     // -- Keyboard shortcuts ------------------------------------------------------
-    this.keyboard.register("f", () => this.ui.toggleFullscreen());
+    // this.keyboard.register("f", () => this.ui.toggleFullscreen());
 
     const ROT_SPEED = 0.05;
 
@@ -291,6 +334,9 @@ export class World {
     //orbit controls target to center
     this.controls.target.set(0, 0, 0);
     this.controls.update();
+    this.controls.saveState();
+
+    this.addDevCredit(container);
 
     console.log(
       "[World] Initialization complete. Scene contains",
@@ -298,13 +344,80 @@ export class World {
       "objects",
     );
 
-    /* Example cube to test interaction system, can be removed later 
-    const cube = new Cube();
-    cube.mesh.position.set(0, 1.6, -2);
-    this.scene.add(cube.mesh);
-    this.loop.updatables.push(cube);
-    this.gui.add(cube.mesh, "visible").name("Show Cube");
-    */
+    /* Example cube to test interaction system, can be removed later */
+    // const cube = new Cube();
+    // cube.mesh.position.set(0, 1.6, -2);
+    // this.scene.add(cube.mesh);
+    // this.loop.updatables.push(cube);
+  }
+
+  private async loadSecondaryStructureForTopology(
+    topologyFile: File,
+  ): Promise<void> {
+    try {
+      console.log("[World] Fetching secondary structure for topology...");
+      const { secondaryStructure } =
+        await this.sessionManager.fetchSecondaryStructureForTopology(
+          topologyFile,
+        );
+
+      if (secondaryStructure && secondaryStructure.length > 0) {
+        this.moleculeController.loadSecondaryStructure(secondaryStructure);
+        this.ui?.unlockCartoonMode();
+        console.log(`[World] Secondary structure loaded - cartoon unlocked`);
+      } else {
+        console.log(
+          "[World] No secondary structure available (non-protein or DSSP unavailable)",
+        );
+      }
+    } catch (err) {
+      console.warn("[World] Secondary structure fetch failed:", err);
+      // Non-fatal, spacefill and ball-stick still work fine
+    }
+  }
+
+  private async loadTrajectoryFromServer(sessionId: string): Promise<void> {
+    try {
+      console.log("[World] Polling server for trajectory...");
+      // Poll until done, then fetch frames
+      await this.sessionManager.pollUntilDone(sessionId, (status) => {
+        console.log(`[World] Trajectory status: ${status.trajectoryStatus}`);
+      });
+
+      const { frames, secondaryStructure } =
+        await this.sessionManager.fetchTrajectoryFrames(sessionId);
+
+      // Load SS into cartoon renderer before frames so TrajectoryPlayer can reference it
+      if (secondaryStructure && secondaryStructure.length > 0) {
+        this.moleculeController.loadSecondaryStructure(secondaryStructure);
+        this.ui?.unlockCartoonMode();
+      }
+
+      this.moleculeController.loadTrajectoryFromFrames(frames);
+
+      const trajectoryPlayer = this.moleculeController.getTrajectoryPlayer();
+      if (!trajectoryPlayer) return;
+
+      this.loop.updatables.push({
+        tick: () => trajectoryPlayer.tick(),
+        _isTrajectoryTicker: true,
+      });
+      this.ui?.activateTrajectoryControls(trajectoryPlayer);
+      this.vrPanel?.setTrajectoryPlayer(trajectoryPlayer);
+
+      console.log(`[World] Trajectory active — ${frames.length} frames`);
+    } catch (err) {
+      console.error("[World] Trajectory load failed:", err);
+    }
+  }
+
+  resetView(): void {
+    console.log("[World] Resetting view to default orientation");
+    this.moleculeController.resetTransform();
+    // this.camera.position.set(0, 0, 55);
+    // this.controls.target.set(0, 0, 0);
+    // this.controls.update();
+    this.controls.reset();
   }
 
   // -- VR molecule controls ---------------------------------------------------------------
@@ -590,7 +703,7 @@ export class World {
         .sub(this.initialControllerPosition);
       this.moleculeController.group.position
         .copy(this.initialMoleculePosition)
-        .add(positionDelta.multiplyScalar(10)); // amplify movement for better VR feel  
+        .add(positionDelta.multiplyScalar(10)); // amplify movement for better VR feel
 
       // Rotate based on controller rotation
       const currentControllerQuaternion = new THREE.Quaternion();
@@ -753,20 +866,25 @@ export class World {
 
   private addDevCredit(container: HTMLElement): void {
     const ele = document.createElement("div");
-    ele.textContent = "MolecularVR - Purva Rana, 2026";
+    ele.textContent = "MolecularVR by Purva Rana, 2026";
     Object.assign(ele.style, {
       position: "absolute",
-      bottom: "18px",
-      right: "20px",
+      bottom: "28px",
+      left: "24px",
       fontSize: "11px",
       fontFamily: "system-ui, sans-serif",
-      color: "rgba(255,255,255,0.18)",
+      color: "rgb(141, 155, 158)", // #859397
       letterSpacing: "0.06em",
       userSelect: "none",
       pointerEvents: "none",
-      zIndex: "500",
+      zIndex: "99",
     });
     container.appendChild(ele);
+  }
+
+  /** Proxy to UISystem.waitForFiles() — resolves when user clicks Load Molecule. */
+  waitForFiles(): Promise<import("../ui/UISystem").SelectedFiles> {
+    return this.ui.waitForFiles();
   }
 
   start(): void {

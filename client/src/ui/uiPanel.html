@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>MolecularVR UI Panel</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: black;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #status {
+            position: fixed;
+            left: 12px;
+            bottom: 12px;
+            font: 11px monospace;
+            color: #54e98a;
+            background: rgba(0, 0, 0, 0.75);
+            padding: 8px 12px;
+            border-radius: 6px;
+            pointer-events: none;
+        }
+    </style>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.149.0/examples/jsm/",
+          "three-mesh-ui": "https://cdn.jsdelivr.net/npm/three-mesh-ui@6.5.4/build/three-mesh-ui.module.js"
+        }
+      }
+    </script>
+</head>
+
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div id="status">Initializing...</div>
+
+    <script type="module">
+        import * as THREE from "three";
+        import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+        import { VRButton } from "three/addons/webxr/VRButton.js";
+        import ThreeMeshUI from "three-mesh-ui";
+
+        /* ==================== FONT ================================ */
+
+        const FONT_JSON = "./../../public/fonts/JetBrainsMono-Regular-msdf.json"
+        const FONT_PNG = "./../../public/fonts/JetBrainsMono-Regular.png";
+
+        /* ====================== THEME ================================= */
+
+        const THEME = {
+            panelWidth: 0.38,
+            cardWidth: 0.34,
+            contentWidth: 0.324,  // panelWidth minus horizontal padding (0.01 * 2)
+            colors: {
+                background: new THREE.Color(0x121413), // dark gray
+                card: new THREE.Color(0x282A29), // slightly lighter gray
+                border: new THREE.Color(0x333534), // muted green-gray for borders and dividers
+                accent: new THREE.Color(0x54e98a), // bright minty green for active elements and highlights
+                accentHover: new THREE.Color(0x2ecc71), // lighter mint green for hovered states
+                text: new THREE.Color(0xe2e3e0),
+                textDim: new THREE.Color(0xbbcbbb),
+                danger: new THREE.Color(0xa64040),
+                rowbg: new THREE.Color(0x0d0f0e),
+                buttonbg: new THREE.Color(0x1a1c1b),
+
+            },
+
+            radius: {
+                panel: 0.02,
+                card: 0.006,
+                button: 0.004,
+            },
+
+            font: {
+                title: 0.022,
+                section: 0.012,
+                body: 0.014,
+                small: 0.013,
+            },
+
+            buttonHeight: 0.042,
+            buttonPadding: 0.006,
+            chipHeight: 0.032,
+            cardSpacing: 0.004,
+            chipGap: 0.006,
+            buttonGap: 0.016,
+        };
+
+        /* ==================== HELPERS ==================================== */
+
+        function makeBlock(options) {
+            return new ThreeMeshUI.Block(options);
+        }
+
+        function makeText(content, options = {}) {
+            return new ThreeMeshUI.Text({ content, ...options });
+        }
+
+        /* ==================== STATUS ==================================== */
+
+        const status = document.getElementById("status");
+
+        function log(msg) {
+            status.textContent = msg;
+            console.log(msg);
+        }
+
+        /* ===================== SCENE ====================================== */
+
+        const canvas = document.getElementById("canvas");
+
+        const renderer = new THREE.WebGLRenderer({
+            canvas,
+            antialias: true,
+        });
+
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.xr.enabled = true;
+        document.body.appendChild(VRButton.createButton(renderer));
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0c0b);
+
+        const camera = new THREE.PerspectiveCamera(
+            55,
+            window.innerWidth / window.innerHeight,
+            0.01,
+            100,
+        );
+        camera.position.set(0, 0, 1.2);
+        scene.add(camera);
+
+        const controls = new OrbitControls(camera, canvas);
+        controls.enableDamping = true;
+
+        /* ==================== LIGHTING ====================================== */
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        keyLight.position.set(2, 3, 2);
+        scene.add(keyLight);
+
+        /* ===================== PANEL ====================================== */
+
+        class MolecularUIPanel {
+            constructor() {
+                this.root = this.createRoot();
+            }
+
+            createRoot() {
+                return makeBlock({
+                    width: THEME.panelWidth,
+                    padding: 0.01,
+                    borderRadius: THEME.radius.panel,
+                    backgroundColor: THEME.colors.background,
+                    backgroundOpacity: 1,
+                    fontFamily: FONT_JSON,
+                    fontTexture: FONT_PNG,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "center",
+                });
+            }
+
+            createCard(title, haveBackground = false) {
+                const card = makeBlock({
+                    width: THEME.cardWidth,
+                    padding: 0.006,
+                    margin: 0.004,
+                    borderRadius: THEME.radius.card,
+                    backgroundColor: THEME.colors.card,
+                    backgroundOpacity: haveBackground ? 0.4 : 0,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "center",
+                });
+
+                const headerContainer = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.028,
+                    margin: 0.002,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "start"
+                });
+
+                const header = makeText(title, {
+                    fontSize: THEME.font.section,
+                    fontColor: THEME.colors.text,
+                });
+
+                headerContainer.add(header);
+                card.add(headerContainer);
+                return card;
+            }
+
+            createHeader() {
+                const block = makeBlock({
+                    width: THEME.contentWidth,
+                    padding: 0.02,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                block.add(
+                    makeText("MOLECULARVR", {
+                        fontSize: THEME.font.title,
+                        fontColor: THEME.colors.accent,
+                    }),
+                );
+
+                return block;
+            }
+
+            createRefreshButton() {
+                const button = makeBlock({
+                    width: 0.1,
+                    height: 0.042,
+                    padding: 0.006,
+                    borderRadius: THEME.radius.button,
+                    backgroundColor: THEME.colors.card,
+                    backgroundOpacity: 0.95,
+                    fontFamily: FONT_JSON,
+                    fontTexture: FONT_PNG,
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                button.add(
+                    makeText("REFRESH UI", {
+                        fontSize: THEME.font.small,
+                        fontColor: THEME.colors.textDim,
+                    }),
+                );
+
+                return button;
+            }
+
+            createButton(label, options = {}) {
+            
+                const button = makeBlock({
+                    width: options.width ?? 0.1,
+                    height: options.height ?? 0.036,
+                    padding: options.padding ?? THEME.buttonPadding,
+                    borderWidth: options.borderWidth ?? 0.001,
+                    borderRadius: THEME.radius.button,
+                    borderColor: options.active || options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.border,
+                    backgroundColor: options.backgroundColor ?? (options.active || options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.buttonbg ),
+                    backgroundOpacity: options.active || options.hovered ? 0.1 : 0.95,                   
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                const text = makeText(label, {
+                    fontSize: options.fontSize ?? THEME.font.body,
+                    fontColor: options.fontColor ?? 
+                        options.hovered
+                            ? THEME.colors.background
+                            : (
+                                options.active
+                                    ? THEME.colors.accent
+                                    : THEME.colors.text
+                            )
+                });
+
+                button.add(text);
+                return { button, text };
+            }
+
+            createChip(label, options = {}) {
+                // Chips are smaller buttons used for toggles and filters such as CPK, ATMOS, etc.
+
+                const button = makeBlock({
+                    width: options.width ?? 0.072,
+                    height: options.height ?? THEME.chipHeight,
+                    padding: THEME.buttonPadding,
+                    borderWidth: 0.001,
+                    borderRadius: THEME.radius.button,
+                    borderColor: options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.border,
+                    backgroundColor: options.hovered
+                        ? THEME.colors.accentHover
+                        : THEME.colors.buttonbg,
+                    backgroundOpacity: options.active || options.hovered ? 0.1 : 0.95,                   
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                const text = makeText(label, {
+                    fontSize: options.fontSize ?? THEME.font.small,
+                    fontColor: options.fontColor ?? 
+                        (options.active
+                            ? THEME.colors.accent
+                            : THEME.colors.textDim
+                        )
+                });
+
+                button.add(text);
+                return { button, text };
+            }
+
+            createButtonRow(labels) {
+                // for playback controls and action buttons
+                const row = makeBlock({
+                    width: THEME.contentWidth,
+                    backgroundOpacity: 0,
+                    padding: 0.006,
+                    contentDirection: "row",
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+                row.add(makeBlock({ width: THEME.buttonGap, height: 0.001, backgroundOpacity: 0 }));
+                labels.forEach((label) => {
+                    const { button } = this.createButton(label, { width: 0.09, borderWidth: 0.00 });
+                    row.add(button);
+                    row.add(makeBlock({ width: THEME.buttonGap, height: 0.001, backgroundOpacity: 0 }));
+                });
+
+                return row;
+            }
+
+            createSegmentedRow(options) {
+                // only one can be active at a time, used for color schemes
+                const row = makeBlock({
+                    width: THEME.contentWidth,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "center",
+                    alignItems: "center",
+                });
+
+                const widths = {
+                    CPK: 0.08,
+                    ELEMENTAL: 0.12,
+                    CUSTOM: 0.08,
+                };
+                row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
+                options.forEach((label, index) => {
+                    const { button } = this.createButton(label, {
+                        width: widths[label] ?? 0.09,
+                        active: index === 0,
+                    });
+                    row.add(button);
+                    row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
+                });
+
+                return row;
+            }
+
+            createSegmentedGrid(options) {
+                const buttonWidth = (THEME.contentWidth - 0.006) / 2;
+
+                const container = makeBlock({
+                    width: THEME.contentWidth,
+                    backgroundOpacity: 0,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "center",
+                });
+
+                for (let index = 0; index < options.length; index += 2) {
+                    const row = makeBlock({
+                        width: THEME.contentWidth,
+                        backgroundOpacity: 0,
+                        contentDirection: "row",
+                        justifyContent: "center",
+                        alignItems: "center",
+                        padding: 0.003,
+                    });
+                    row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
+                    for (let offset = 0; offset < 2; offset++) {
+                        const label = options[index + offset];
+                        const { button } = this.createButton(label, {
+                            width: buttonWidth,
+                            active: label === "BALL+STICK",
+                        });
+                        row.add(button);
+                        row.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
+                    }
+                    container.add(row);
+                }
+                return container;
+            }
+
+            createComponentGroup(name, enabled, chipLabels) {
+
+                const container = makeBlock({
+                    width: THEME.contentWidth,
+                    padding: 0.001,
+                    margin: 0.003,
+                    backgroundOpacity: 0,
+                    contentDirection: "column",
+                    justifyContent: "start",
+                    alignItems: "center",
+                });
+
+                const headerRow = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.03,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "center",
+                    alignItems: "center"
+                });
+
+                const nameBlock = makeBlock({
+                    width: 0.24,
+                    height: 0.03,
+                    padding: 0.003,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    textAlign: "left",
+                });
+
+                const nameText = makeText(name.toUpperCase(), {
+                    fontSize: THEME.font.body,
+                    fontColor: THEME.colors.text,
+                });
+
+                const { button: toggleButton } = this.createButton(
+                    enabled ? " ON " : " OFF ",
+                    { width: 0.06, height: 0.028, active: enabled }
+                );
+
+                nameBlock.add(nameText);
+                headerRow.add(nameBlock);
+                headerRow.add(toggleButton);
+                container.add(headerRow);
+
+                const chipRow = makeBlock({
+                    width: THEME.contentWidth,
+                    // margin: 0.003,
+                    padding: 0.005,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "start",
+                    alignItems: "center",
+                });
+
+                chipLabels.forEach(label => {
+                    const { button } = this.createChip(label, true);
+                    chipRow.add(button);
+                    chipRow.add(makeBlock({ width: THEME.chipGap, height: 0.001, backgroundOpacity: 0 }));
+                });
+
+                container.add(chipRow);
+                return container;
+            }
+
+            createDivider() {
+                return makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.002,
+                    margin: 0.004,
+                    backgroundColor: THEME.colors.border,
+                    backgroundOpacity: 0.6,
+                });
+            }
+
+            createComponentsCard() {
+
+                const card = this.createCard("COMPONENTS");
+
+                card.add(this.createComponentGroup("Protein", true, ["ATOMS", "BONDS", "H", "CART"]));
+                card.add(this.createDivider());
+
+                card.add(this.createComponentGroup("Ligand", true, ["ATOMS", "BONDS", "H"]));
+                card.add(this.createDivider());
+
+                card.add(this.createComponentGroup("Solvent", false, ["ATOMS", "BONDS", "H"]));
+                card.add(this.createDivider());
+                return card;
+            }
+
+            createValueRow(label, value) {
+
+                const row = makeBlock({
+                    width: 0.16, 
+                    height: 0.03,
+                    backgroundOpacity: 1,
+                    backgroundColor: THEME.colors.rowbg,
+                    contentDirection: "row",
+                    justifyContent: "center",
+                    alignItems: "start"
+                });
+
+                const labelText = makeText(label, {
+                        fontSize: THEME.font.body,
+                        fontColor: THEME.colors.text
+                    });
+
+                const labelBlock = makeBlock({
+                    width: 0.07,
+                    height: 0.03,
+                    backgroundOpacity: 0
+                });
+                labelBlock.add(labelText);
+                row.add(labelBlock);
+
+                const valueText = makeText(value, {
+                        fontSize: THEME.font.body,
+                        fontColor: THEME.colors.accent
+                });
+
+                const valueBlock = makeBlock({
+                    width: 0.08,
+                    height: 0.03,
+                    backgroundOpacity: 0
+                });
+
+                valueBlock.add(valueText);
+                row.add(valueBlock);
+
+                return row;
+            }
+
+            createSpeedRow(speed) {
+
+                const row = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.05,
+                    backgroundOpacity: 0,
+                    contentDirection: "row",
+                    justifyContent: "center",
+                    alignItems: "center"
+                });
+
+                const slower = this.createButton("-", { width: 0.04, height: 0.03, backgroundColor: THEME.colors.rowbg });
+                const faster = this.createButton("+", {  width: 0.04, height: 0.03, backgroundColor: THEME.colors.rowbg });
+                const value = this.createValueRow( "SPEED", speed );
+
+                row.add(slower.button);
+                row.add(value);
+                row.add(faster.button);
+
+                return row;
+            }
+            
+            createTrajectoryCard() {
+
+                const card = this.createCard("TRAJECTORY", true);
+
+                card.add( this.createValueRow( "FRAME", "34 / 200" ));
+
+                card.add( 
+                    this.createButtonRow([
+                        "[ PREV ]",
+                        "[ PLAY ]",
+                        "[ NEXT ]"
+                    ])
+                );
+
+                card.add( this.createSpeedRow( "1.25x"));
+                return card;
+            }
+
+            createFieldLabel(text) {
+
+                const row = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.022,
+                    margin: 0.002,
+                    backgroundOpacity: 0,
+                    justifyContent: "center",
+                    alignItems: "start"
+                });
+
+                row.add(
+                    makeText(text, {
+                        fontSize: THEME.font.small,
+                        fontColor: THEME.colors.textDim
+                    })
+                );
+                return row;
+            }
+
+            createInputField(label) {
+
+                const field = makeBlock({
+                    width: THEME.contentWidth,
+                    height: 0.045,
+                    borderRadius: THEME.radius.button,
+                    backgroundColor: THEME.colors.card,
+                    backgroundOpacity: 0.2,
+                    justifyContent: "center",
+                    alignItems: "start",
+                    padding: 0.008
+                });
+
+                field.add(
+                    makeText(label, {
+                        fontSize: THEME.font.body,
+                        fontColor: THEME.colors.textDim
+                    })
+                );
+
+                return field;
+            }
+
+            createLoadCard() {
+
+                const card = this.createCard("LOAD STRUCTURE");
+
+                card.add(this.createFieldLabel("TOPOLOGY"));
+
+                card.add(this.createInputField( "Select .gro .pdb .cif" ));
+                card.add(this.createFieldLabel("TRAJECTORY"));
+
+                card.add(this.createInputField( "Select .xtc .trr .dcd" ));
+
+                const { button } = this.createButton( "LOAD MOLECULE",
+                        { width: THEME.contentWidth, hovered: true }
+                    );
+
+                card.add(button);
+                return card;
+            }
+
+            createActionsCard() {
+
+                const card = this.createCard("ACTIONS");
+
+                const buttonRow = this.createButtonRow([
+                    "RECENTER",
+                    "CAPTURE",
+                    "SHARE"
+                ]);
+                card.add(buttonRow);
+
+                return card;
+            }
+
+            build() {
+                this.root.add(this.createHeader());
+
+                const representationCard = this.createCard("REPRESENTATION");
+
+                representationCard.add(
+                    this.createSegmentedGrid([
+                        "[ BALL+STICK ]",
+                        "[ SPACEFILL ]",
+                        "[ CARTOON ]",
+                        "[ FUTURE ]"
+                    ])
+                );
+
+                const colorCard =
+                    this.createCard("COLOR SCHEME");
+
+                colorCard.add(
+                    this.createSegmentedRow([
+                        "CPK",
+                        "ELEMENTAL",
+                        "CUSTOM"
+                    ])
+                );
+
+                this.root.add(representationCard);
+                this.root.add(colorCard);
+
+                this.root.add(this.createComponentsCard());
+
+                this.root.add(this.createTrajectoryCard());
+
+                this.root.add(this.createActionsCard());
+            }
+
+            attach(camera) {
+                camera.add(this.root);
+                this.root.position.set(0, 0, -1);
+            }
+        }
+
+        /* ================== BUILD =================================================== */
+
+        log("Building UI...");
+
+        const ui = new MolecularUIPanel();
+
+        ui.build();
+        ui.attach(camera);
+
+        const refreshButton = ui.createRefreshButton();
+        camera.add(refreshButton);
+
+        refreshButton.position.set(0.42, 0.2, -1);
+
+        /* ================== RESIZE =================================================== */
+
+        window.addEventListener("resize", () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        /* ================== LOOP =================================================== */
+
+        renderer.setAnimationLoop(() => {
+            controls.update();
+            ThreeMeshUI.update();
+            renderer.render(scene, camera);
+        });
+        log("Ready");
+    </script>
+</body>
+
+</html>

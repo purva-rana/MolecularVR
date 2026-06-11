@@ -1,7 +1,7 @@
 {
   "name": "client",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@vercel/speed-insights": "^2.0.0",
+    "molecular-vr": "file:..",
     "molstar": "^5.7.0",
     "three": "^0.183.2",
     "three-mesh-ui": "^6.5.4",

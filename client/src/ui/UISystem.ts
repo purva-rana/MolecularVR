@@ -1,19 +1,43 @@
+/**
+ * UISystem.ts  (rewrite)
+ *
+ * Orchestrates all UI components and owns the two viewport modes:
+ *
+ *   DESKTOP MODE  - Toolbar (top) + FileUploadPanel (left) + ControlsPanel (right) + EnterVRButton
+ *   VR MODE       - body.vr-active hides all DOM panels; three-mesh-ui takes over
+ *
+ * Integration points for World.ts:
+ *   uiSystem.init()
+ *   uiSystem.setVRMode(active)
+ *   uiSystem.unlockCartoonMode()
+ *   uiSystem.activateTrajectoryControls(player)
+ *   uiSystem.updateAtomInspector(index, atoms)
+ *   uiSystem.clearAtomInspector()
+ *   uiSystem.updateStats(fps, atomCount, memoryMB)
+ *   uiSystem.setActiveStructureName(name)
+ *   uiSystem.waitForFiles()                        → Promise<SelectedFiles>
+ *
+ *   // SceneTree (future multi-molecule):
+ *   uiSystem.addSceneTreeMolecule({ id, name, type })
+ *
+ * All Three.js-specific callbacks (setRepresentation etc.) are wired
+ * via the on* methods of ControlsPanel internally.
+ */
+
 import * as THREE from "three";
-import { Pane } from "tweakpane";
-// Tweakpane v4: Pane extends FolderApi which has addFolder/addBinding/addButton.
-// The bundled TS types are slightly broken (Pane is typed as a subclass that
-// doesn't re-export FolderApi methods). Typing as FolderApi fixes the editor
-// error without affecting runtime behaviour.
-import type { FolderApi } from "tweakpane";
-import type { MoleculeController } from "../World/MoleculeController";
+import type { MoleculeController, SubsetLayer } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
 import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
 
-export class UISystem {
-  private pane!: FolderApi;
-  private infoPanel!: HTMLDivElement;
-  private fullscreenBtn!: HTMLButtonElement;
+import { Toolbar } from "./Toolbar";
+import { FileUploadPanel } from "./FileUploadPanel";
+import type { SelectedFiles } from "./FileUploadPanel";
+import { ControlsPanel } from "./ControlsPanel";
+import { EnterVRButton } from "./EnterVRButton";
 
+export type { SelectedFiles };
+
+export class UISystem {
   private container: HTMLElement;
   private moleculeController: MoleculeController;
   private scene: THREE.Scene;
@@ -22,240 +46,237 @@ export class UISystem {
     hemi: THREE.HemisphereLight;
     keyLight: THREE.DirectionalLight;
   };
-  private trajectoryPlayer: TrajectoryPlayer | null;
+  private renderer: THREE.WebGLRenderer;
+  private camera!: THREE.Camera; // set by World.ts 
+  private onResetView: () => void;
+
+  private toolbar!: Toolbar;
+  private uploadPanel!: FileUploadPanel;
+  private controlsPanel!: ControlsPanel;
+  private vrButton!: EnterVRButton;
+
+  // FPS tracking
+  private frameCount = 0;
+  private lastFpsTime = performance.now();
+  private currentFPS = 0;
 
   constructor(
     container: HTMLElement,
     moleculeController: MoleculeController,
+    renderer: THREE.WebGLRenderer,
+    camera: THREE.Camera,
     scene: THREE.Scene,
     lights: {
       ambient: THREE.AmbientLight;
       hemi: THREE.HemisphereLight;
       keyLight: THREE.DirectionalLight;
     },
-    trajectoryPlayer?: TrajectoryPlayer
+    onResetView: () => void = () => {},
   ) {
     this.container = container;
     this.moleculeController = moleculeController;
+    this.renderer = renderer;
+    this.camera = camera;
     this.scene = scene;
     this.lights = lights;
-    this.trajectoryPlayer = trajectoryPlayer ?? null;
+    this.onResetView = onResetView;
   }
+
+  // -- Lifecycle ----------------------------------------------------------------------------------
 
   init(): void {
-    this.createInfoPanel();
-    this.createFullscreenButton();
-    this.initPane();
+    this.toolbar = new Toolbar();
+    this.uploadPanel = new FileUploadPanel();
+    this.controlsPanel = new ControlsPanel();
+    this.vrButton = new EnterVRButton(this.renderer);
+
+    this.toolbar?.mount(this.container);
+    this.uploadPanel?.mount(this.container);
+    this.controlsPanel?.mount(this.container);
+    this.vrButton?.mount(this.container);
+
+    this.wireToolbarCallbacks();
+    this.wireControlsPanelCallbacks();
+    this.wireVRCallbacks();
   }
 
-  // -- Tweakpane GUI for molecule controls --------------------------------------------------
-  private initPane(): void {
-    const pane = new Pane({ title: "MolecularVR", expanded: true });
-    this.pane = pane as unknown as FolderApi; // See comment on import above about Tweakpane types.
-
-    const paneContainer = this.pane.element;
-    paneContainer.style.position = "absolute";
-    paneContainer.style.top = "16px";
-    paneContainer.style.right = "16px";
-    // paneContainer.style.width = "230px";
-    paneContainer.style.zIndex = "1001";
-    paneContainer.style.fontSize = "11px";
-    paneContainer.style.fontFamily = "helvetica nueue, segoe ui, sans-serif";
-    // paneContainer.style.padding = "4px";
-    // paneContainer.style.fontSize = "12px";
-    this.container.appendChild(paneContainer);
-
-    // -- Scene ------------------------------------------------------------------------------------
-    console.log(this.pane);
-    const sceneFolder = this.pane.addFolder({ title: "Scene" });
-
-    const themeState = { theme: "dark" as "dark" | "light" };
-    sceneFolder
-      .addBinding(themeState, "theme", {
-        label: "Theme",
-        options: { Dark: "dark", Light: "light" },
-      })
-      .on("change", (ev: { value: "dark" | "light" }) => {
-        this.setTheme(ev.value);
-      });
-
-    // -- Molecule ---------------------------------------------------------------------------------
-
-    const representation = this.pane.addFolder({ title: "Representation" });
-
-    const reprState = { mode: "spacefill" as "spacefill" | "ball-stick" };
-    representation
-      .addBinding(reprState, "mode", {
-        label: "Style",
-        options: { Spacefill: "spacefill", "Ball & Stick": "ball-stick" },
-      })
-      .on("change", (ev: { value: "spacefill" | "ball-stick" }) => {
-        this.moleculeController.setRepresentation(ev.value);
-      });
-
-    const colorState = { scheme: "cpk" as "cpk" | "elemental" | "custom" };
-    representation
-      .addBinding(colorState, "scheme", {
-        label: "Color Scheme",
-        options: { CPK: "cpk", Elemental: "elemental", Custom: "custom" },
-      })
-      .on("change", (ev: { value: "cpk" | "elemental" | "custom" }) => {
-        this.moleculeController.setColorScheme(ev.value);
-      });
-
-    const visibility = { atoms: true, bonds: true };
-    representation
-      .addBinding(visibility, "atoms", { label: "Show Atoms" })
-      .on("change", (ev: { value: boolean }) => {
-        this.moleculeController.setVisibility("atoms", ev.value);
-      });
-    representation
-      .addBinding(visibility, "bonds", { label: "Show Bonds" })
-      .on("change", (ev: { value: boolean }) => {
-        this.moleculeController.setVisibility("bonds", ev.value);
-      });
-
-    // // -- Trajectory placeholder --------------------------------------------------
-    // const traj = this.pane.addFolder({ title: "Trajectory", expanded: false });
-    // traj.addButton({ title: "⏮  Start" });
-    // traj.addButton({ title: "▶  Play" });
-    // traj.addButton({ title: "⏭  End" });
-
-    if (this.trajectoryPlayer) {
-      const trajFolder = this.pane.addFolder({ title: "Trajectory" });
-
-      const params = {
-        play: () => this.trajectoryPlayer?.play(),
-        pause: () => this.trajectoryPlayer?.pause(),
-        stop: () => this.trajectoryPlayer?.stop(),
-        speed: 1.0,
-        frame: 0,
-      };
-
-      trajFolder.addButton({ title: "Start" }).on("click", params.play);
-      trajFolder.addButton({ title: "Pause/Resume" }).on("click", params.pause);
-      trajFolder.addButton({ title: "End" }).on("click", params.stop);
-
-      trajFolder.addBinding(params, "speed", { min: 0.1, max: 5, step: 0.1 })
-        .on("change", (ev: { value: number; }) => {
-          this.trajectoryPlayer?.setSpeed(ev.value);
-        });
-
-      trajFolder.addBinding(params, "frame", {
-        min: 0,
-        max: this.trajectoryPlayer.getFrameCount() - 1,
-        step: 1,
-      }).on("change", (ev: { value: number; }) => {
-        this.trajectoryPlayer?.setFrame(ev.value);
-      });
-    }
-
+  dispose(): void {
+    this.toolbar.unmount();
+    this.uploadPanel.unmount();
+    this.controlsPanel.unmount();
+    this.vrButton.unmount();
   }
 
-  updateInfoPanel(index: number | null, atoms: Atom[]): void {
+  // ── Public API ─────────────────────────────────────────────────────────────
+
+  /** Returns a promise that resolves once the user clicks "Load Molecule". */
+  waitForFiles(): Promise<SelectedFiles> {
+    return this.uploadPanel.waitForFiles();
+  }
+
+  /**
+   * Returns a plain object with a tick() method - push it into loop.updatables.
+   *
+   */
+  getTicker(): { tick: () => void } {
+    return { tick: () => this.tick() };
+  }
+
+  /** Called every frame - keeps FPS counter and stats HUD accurate. */
+  tick(): void {
+    this.frameCount++;
+    const now = performance.now();
+    if (now - this.lastFpsTime < 1000) return;
+
+    this.currentFPS = this.frameCount;
+    this.frameCount = 0;
+    this.lastFpsTime = now;
+
+    // Memory usage (JS heap) - best effort, may be unavailable in some browsers.
+    const heapBytes = (performance as any).memory?.usedJSHeapSize as
+      | number
+      | undefined;
+    const memoryMB = heapBytes != null ? Math.round(heapBytes / 1_048_576) : 0;
+
+    this.toolbar?.updateStats({
+      fps: this.currentFPS,
+      atomCount: this.moleculeController.getAtoms().length,
+      memoryMB,
+    });
+  }
+
+  /** Call after reloading a molecule so UI callbacks target the new controller. */
+  setMoleculeController(controller: MoleculeController): void {
+    this.moleculeController = controller;
+  }
+
+  refreshSubsetToggles(): void {
+    const layers = this.moleculeController.getSubsetLayers();
+    this.controlsPanel.resetToLoadDefaults();  // reset repr select + atom/bond toggles to ball-stick
+    this.controlsPanel.setSubsetLayers(layers);
+  }
+
+  setActiveStructureName(name: string): void {
+    this.toolbar?.setActiveStructureName(name);
+    this.controlsPanel?.setActiveStructureName(name);
+  }
+
+  unlockCartoonMode(): void {
+    this.controlsPanel?.unlockCartoonMode();
+  }
+
+  activateTrajectoryControls(player: TrajectoryPlayer): void {
+    this.controlsPanel?.activateTrajectoryControls(player);
+  }
+
+  updateAtomInspector(index: number | null, atoms: Atom[]): void {
     if (index === null) {
-      this.infoPanel.style.display = "none";
+      this.controlsPanel?.clearAtomInspector();
       return;
     }
-
-    const atom = atoms[index];
-    if (!atom) {
-      this.infoPanel.style.display = "none";
-      return;
-    }
-
-    const rows: Array<{ label: string; value: string }> = [];
-
-    if (atom.atomName) rows.push({ label: "Atom", value: atom.atomName });
-    if (atom.residueName) {
-      rows.push({
-        label: "Residue",
-        value: `${atom.residueName} ${atom.residueSeq}`,
-      });
-    }
-    if (atom.chainId) {
-      rows.push({ label: "Chain", value: atom.chainId });
-    }
-
-    if (atom.bFactor !== null && Number.isFinite(atom.bFactor)) {
-      console.log("inside bFactor check", atom.bFactor);
-      rows.push({ label: "B-factor", value: atom.bFactor.toFixed(2) });
-    }
-    if (atom.occupancy !== null && Number.isFinite(atom.occupancy)) {
-      rows.push({ label: "Occupancy", value: atom.occupancy.toFixed(2) });
-    }
-
-    const rowsHTML = rows
-      .map(
-        (r) => `
-      <tr>
-        <td style="color:rgba(255,255,255,0.38);padding:3px 0;white-space:nowrap">
-          ${r.label}
-        </td>
-        <td style="text-align:right;font-family:monospace;
-                   color:rgba(255,255,255,0.82);padding-left:10px">
-          ${r.value}
-        </td>
-      </tr>`,
-      )
-      .join("");
-
-    this.infoPanel.innerHTML = `
-      <div style="
-        font-size:22px;font-weight:600;
-        color:#4ecba0;font-family:monospace;
-        line-height:1;margin-bottom:2px">
-        ${atom.element}
-      </div>
-      <div style="font-size:11px;color:rgba(255,255,255,0.3);margin-bottom:8px">
-        index ${index}
-      </div>
-      <table style="width:100%;font-size:11px;border-collapse:collapse">
-        ${rowsHTML}
-      </table>`;
-
-    /*
-      // Alternative hardcoded version without the loop, for reference:
-        <tr>
-          <td style="color:rgba(255,255,255,0.35);padding:3px 0">Residue</td>
-          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
-            ${atom.residueName} ${atom.residueSeq}
-          </td>
-        </tr>
-        <tr>
-          <td style="color:rgba(255,255,255,0.35);padding:3px 0">Chain</td>
-          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
-            ${atom.chainId}
-          </td>
-        </tr>
-        <tr>
-          <td style="color:rgba(255,255,255,0.35);padding:3px 0">B-factor</td>
-          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
-            ${bStr}
-          </td>
-        </tr>
-        <tr>
-          <td style="color:rgba(255,255,255,0.35);padding:3px 0">Occupancy</td>
-          <td style="text-align:right;font-family:monospace;color:rgba(255,255,255,0.8)">
-            ${occStr}
-          </td>
-        </tr>
-      </table>`;
-    */
-
-    this.infoPanel.style.display = "block";
+    this.controlsPanel?.updateAtomInspector(index, atoms);
   }
 
-  // -- Theme switching (dark/light) --------------------------------------------------
-  setTheme(mode: "dark" | "light") {
-    if (mode === "dark") {
-      this.scene.background = new THREE.Color(0x202020);
+  clearAtomInspector(): void {
+    this.controlsPanel?.clearAtomInspector();
+  }
+
+  /** Set desktop/VR mode. Called from World.ts on XR session start/end. */
+  setVRMode(active: boolean): void {
+    this.toolbar?.setVRMode(active);
+    // CSS on body.vr-active handles panel visibility - no JS needed.
+  }
+
+  /**
+   * SceneTree: call once multi-molecule support is ready.
+   * Each molecule (protein, ligand, solvent) gets a toggle row in the left-top
+   * section of ControlsPanel. Toggling fires 'scene-tree-toggle' custom event
+   * on the panel - World.ts should listen and route to the correct renderer.
+   */
+  addSceneTreeMolecule(_molecule: {
+    id: string;
+    name: string;
+    type: "protein" | "ligand" | "solvent";
+  }): void {
+    // ControlsPanel holds an array and re-renders the section on each call.
+    // For now we batch externally - caller should pass all molecules at once.
+    // This API will be refined when multi-molecule loading lands.
+    console.warn(
+      "[UISystem] addSceneTreeMolecule: not yet implemented.",
+    );
+  }
+
+  // ── Private wiring ──────────────────────────────────────────────────────────
+
+  private wireToolbarCallbacks(): void {
+    this.toolbar.onThemeToggle((isDark) => this.applyTheme(isDark));
+    this.toolbar.onFullscreen(() => this.toggleFullscreen());
+    this.toolbar.onSearch((query) => {
+      // Future: route to atom search in MoleculeController
+      console.log("[UISystem] search:", query);
+    });
+  }
+
+  private wireControlsPanelCallbacks(): void {
+    this.controlsPanel.onRepresentationChange((mode) => {
+      this.moleculeController.setRepresentation(mode);
+    });
+
+    this.controlsPanel.onColorSchemeChange((mode) => {
+      // Map UI option to MoleculeController's scheme names
+      const schemeMap: Record<string, "cpk" | "elemental" | "custom"> = {
+        cpk: "cpk",
+        elemental: "elemental",
+        custom: "custom", // extend when SS coloring lands
+      };
+      this.moleculeController.setColorScheme(schemeMap[mode] ?? "cpk");
+    });
+
+    this.controlsPanel.onOpacityChange((opacity) => {
+      this.moleculeController.setOpacity(opacity);
+    });
+
+    this.controlsPanel.onRecenter(() => this.onResetView());
+
+    this.controlsPanel.onSubsetVisibilityChange((layer, visible) => {
+      this.moleculeController.setSubsetVisible(layer as SubsetLayer, visible);
+    });
+
+    this.controlsPanel.onSubsetAtomsChange((layer, visible) => {
+      this.moleculeController.setSubsetAtomsEnabled(layer as SubsetLayer, visible);
+    });
+
+    this.controlsPanel.onSubsetBondsChange((layer, visible) => {
+      this.moleculeController.setSubsetBondsEnabled(layer as SubsetLayer, visible);
+    });
+
+    this.controlsPanel.onSubsetCartoonChange((layer, visible) => {
+      this.moleculeController.setSubsetCartoonEnabled(layer as SubsetLayer, visible);
+    });
+
+    this.controlsPanel.onScreenshot(() => this.takeScreenshot());
+
+    this.controlsPanel.onShare(() => this.openShareModal());
+  }
+
+  private wireVRCallbacks(): void {
+    this.vrButton.onSessionStart(() => {
+      this.setVRMode(true);
+    });
+    this.vrButton.onSessionEnd(() => {
+      this.setVRMode(false);
+    });
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private applyTheme(isDark: boolean): void {
+    if (isDark) {
+      this.scene.background = new THREE.Color(0x0b1326);
       this.lights.ambient.intensity = 0.4;
       this.lights.hemi.intensity = 0.5;
       this.lights.keyLight.intensity = 1.2;
-    }
-
-    if (mode === "light") {
+    } else {
       this.scene.background = new THREE.Color(0xd7e4f3); // #d7e4f3 is a light gray-blue that provides good contrast without being too harsh
       this.lights.ambient.intensity = 0.8;
       this.lights.hemi.intensity = 0.7;
@@ -263,83 +284,79 @@ export class UISystem {
     }
   }
 
-  // -- Dual-mode helper ----------------------------------------------------------------
-  // Called from World.ts on XR session start/end to hide/show the DOM panel.
-  // The in-world three-mesh-ui panel takes over in VR.
-  setDOMPanelVisible(visible: boolean): void {
-    this.pane.element.style.display = visible ? "" : "none";
-    this.infoPanel.style.display = visible ? "" : "none";
-    // Fullscreen button irrelevant in VR – hide it too
-    this.fullscreenBtn.style.display = visible ? "" : "none";
-  }
-
-  // -- Fullscreen toggle ----------------------------------------------------------------
-  toggleFullscreen(): void {
+  private toggleFullscreen(): void {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(console.error);
-      this.fullscreenBtn.textContent = "✕  Exit fullscreen";
     } else {
       document.exitFullscreen();
-      this.fullscreenBtn.textContent = "⛶  Fullscreen";
     }
   }
 
-  dispose(): void {
-    (this.pane as any).dispose?.();
-    this.infoPanel.remove();
-    this.fullscreenBtn.remove();
+  private takeScreenshot(): void {
+    this.renderer.render(
+      this.scene,
+      this.camera,
+    );
+    const link = document.createElement("a");
+    link.download = `molecular-vr-${Date.now()}.png`;
+    link.href = this.renderer.domElement.toDataURL("image/png");
+    link.click();
+    // return this.renderer.domElement.toDataURL('image/png');
   }
 
-  // -- Private DOM builders ----------------------------------------------------------------
-  private createInfoPanel(): void {
-    this.infoPanel = document.createElement("div");
-    Object.assign(this.infoPanel.style, {
-      position: "absolute",
-      bottom: "20px",
-      left: "20px",
-      padding: "10px 14px",
-      background: "rgba(13,13,13,0.88)",
-      color: "white",
-      font: "14px/1.4 system-ui, sans-serif",
-      borderRadius: "10px",
-      border: "0.5px solid rgba(255,255,255,0.1)",
-      display: "none",
-      minWidth: "160px",
-      // fontFamily: "system-ui, sans-serif",
-      backdropFilter: "blur(8px)",
-      zIndex: "999",
-    });
-    this.container.appendChild(this.infoPanel);
-  }
 
-  private createFullscreenButton(): void {
-    this.fullscreenBtn = document.createElement("button");
-    this.fullscreenBtn.textContent = "⛶  Fullscreen";
+  private openShareModal(): void {
+    const imgDataUrl = this.renderer.domElement.toDataURL('image/png');
+    const pageUrl    = window.location.href;
 
-    Object.assign(this.fullscreenBtn.style, {
-      position: "absolute",
-      top: "16px",
-      left: "16px",
-      padding: "6px 12px",
-      zIndex: "1000",
-      background: "rgba(13,13,13,0.75)",
-      color: "rgba(255,255,255,0.6)",
-      fontFamily: "system-ui, sans-serif",
-      fontSize: "12px",
-      border: "0.5px solid rgba(255,255,255,0.12)",
-      borderRadius: "6px",
-      cursor: "pointer",
+    document.querySelector('.mvr-share-modal-backdrop')?.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'mvr-share-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="mvr-share-modal">
+        <div class="mvr-share-modal-header">
+          <span class="mvr-share-modal-title">Share</span>
+          <button class="mvr-icon-btn js-share-close" title="Close">
+            <svg viewBox="0 0 24 24" width="18" height="18" style="stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <img class="mvr-share-preview" src="${imgDataUrl}" alt="Molecule screenshot" />
+        <div class="mvr-share-actions">
+          <button class="mvr-btn-primary js-share-download">&#11015; Download Image</button>
+          <button class="mvr-btn-secondary js-share-copy-url">&#128279; Copy Link</button>
+        </div>
+        <div class="mvr-share-url-row">
+          <input class="mvr-share-url-input" type="text" readonly value="${pageUrl}" />
+        </div>
+        <div class="mvr-share-toast" style="display:none;">Link copied!</div>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+
+    backdrop.querySelector('.js-share-close')!
+      .addEventListener('click', () => backdrop.remove());
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.remove();
     });
 
-    this.fullscreenBtn.onmouseenter = () => {
-      this.fullscreenBtn.style.color = "#fff";
-    };
-    this.fullscreenBtn.onmouseleave = () => {
-      this.fullscreenBtn.style.color = "rgba(255,255,255,0.6)";
-    };
+    backdrop.querySelector('.js-share-download')!
+      .addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.download = `molecular-vr-${Date.now()}.png`;
+        a.href = imgDataUrl;
+        a.click();
+      });
 
-    this.fullscreenBtn.onclick = () => this.toggleFullscreen();
-
-    this.container.appendChild(this.fullscreenBtn);
+    const copyBtn = backdrop.querySelector<HTMLButtonElement>('.js-share-copy-url')!;
+    const toast   = backdrop.querySelector<HTMLElement>('.mvr-share-toast')!;
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(pageUrl).then(() => {
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, 2000);
+      });
+    });
   }
 }

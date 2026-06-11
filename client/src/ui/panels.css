@@ -1,0 +1,507 @@
+/* ============================================================
+   panels.css
+   Shared styles for the left (upload) and right (controls)
+   glassmorphic side panels, and the atom inspector chip.
+   ============================================================ */
+
+/* ── Shared panel base ───────────────────────────────────── */
+.mvr-panel {
+  position: fixed;
+  top: var(--toolbar-height);
+  bottom: 0;
+  width: var(--panel-width);
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+
+  /* Custom scrollbar */
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+
+  /* Slide animation — panels start offscreen */
+  transition: transform var(--transition-slow);
+  z-index: 100;
+}
+.mvr-panel::-webkit-scrollbar { width: 4px; }
+.mvr-panel::-webkit-scrollbar-track { background: transparent; }
+.mvr-panel::-webkit-scrollbar-thumb { background: var(--outline-variant); border-radius: 2px; }
+
+/* Left panel */
+.mvr-panel-left {
+  left: 0;
+  border-left: none;
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+  /* Allow the absolute-positioned toggle tab to overflow */
+  overflow: visible;
+}
+/* Scrollable inner content still clips */
+.mvr-panel-left .mvr-panel-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+/* When collapsed slide fully off-screen — the tab button sticks out via absolute positioning */
+.mvr-panel-left.collapsed { transform: translateX(-100%); }
+.mvr-panel-left { transition: transform 0.25s ease; }
+
+/* Toggle tab — glued to the right edge of the panel, always visible */
+.mvr-panel-toggle-tab {
+  position: absolute;
+  top: 50%;
+  right: -36px;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-left: none;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  cursor: pointer;
+  color: var(--on-surface-variant);
+  transition: color var(--transition-fast), background var(--transition-fast);
+  z-index: 101;
+}
+.mvr-panel-toggle-tab:hover {
+  color: var(--on-surface);
+  background: var(--surface-container);
+}
+
+/* Right panel */
+.mvr-panel-right {
+  right: 0;
+  border-right: none;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+}
+.mvr-panel-right.collapsed { transform: translateX(100%); }
+
+/* VR: both panels hidden */
+body.vr-active .mvr-panel { display: none; }
+
+/* ── Panel section header ────────────────────────────────── */
+.mvr-panel-title {
+  font-size: var(--text-headline-sm);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--on-surface);
+  line-height: 1.2;
+  margin: 0;
+}
+.mvr-panel-subtitle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  margin: 4px 0 0;
+  letter-spacing: 0.04em;
+}
+
+/* ── Section label ───────────────────────────────────────── */
+.mvr-section-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--outline);
+  margin: 0 0 var(--space-sm);
+}
+
+/* ── Divider ─────────────────────────────────────────────── */
+.mvr-divider {
+  height: 1px;
+  background: var(--glass-border);
+  margin: 0 calc(-1 * var(--space-lg));
+}
+
+/* ── Select / dropdown ───────────────────────────────────── */
+.mvr-select {
+  width: 100%;
+  height: 38px;
+  padding: 0 var(--space-md);
+  background: var(--surface-container);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  color: var(--on-surface);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  outline: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23859397' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  transition: border-color var(--transition-fast);
+}
+.mvr-select:focus  { border-color: var(--primary-container); }
+.mvr-select option { background: var(--surface-container); color: var(--on-surface); }
+
+/* ── Toggle switch ───────────────────────────────────────── */
+.mvr-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.mvr-toggle-label {
+  font-size: var(--text-body-sm);
+  color: var(--on-surface-variant);
+}
+.mvr-toggle {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.mvr-toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+.mvr-toggle-track {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-full);
+  background: var(--outline-variant);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.mvr-toggle-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--on-surface-variant);
+  transition: transform var(--transition-fast), background var(--transition-fast);
+}
+.mvr-toggle input:checked + .mvr-toggle-track {
+  background: var(--primary-container);
+}
+.mvr-toggle input:checked + .mvr-toggle-track::after {
+  transform: translateX(18px);
+  background: var(--on-primary-container);
+}
+
+/* ── Precision slider ────────────────────────────────────── */
+.mvr-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mvr-slider-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.mvr-slider-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  color: var(--primary-container);
+}
+.mvr-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--outline-variant);
+  border-radius: var(--radius-full);
+  outline: none;
+  cursor: pointer;
+}
+.mvr-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--primary-container);
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.15);
+  transition: box-shadow var(--transition-fast);
+}
+.mvr-slider::-webkit-slider-thumb:hover {
+  box-shadow: 0 0 0 5px rgba(34, 211, 238, 0.25);
+}
+.mvr-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--primary-container);
+  border: none;
+  cursor: pointer;
+}
+
+/* ── Atom inspector ──────────────────────────────────────── */
+.mvr-atom-inspector {
+  background: var(--surface-container-high);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+}
+.mvr-atom-chip {
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--primary-container);
+  letter-spacing: -0.02em;
+  font-family: var(--font-sans);
+}
+.mvr-atom-index {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--outline);
+  margin: 4px 0 var(--space-md);
+}
+.mvr-atom-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-body-sm);
+}
+.mvr-atom-table tr + tr td { padding-top: 6px; }
+.mvr-atom-table td:first-child {
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+.mvr-atom-table td:last-child {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--on-surface);
+}
+.mvr-atom-residue-badge {
+  display: inline-flex;
+  gap: 4px;
+}
+.mvr-atom-residue-badge span:first-child {
+  color: var(--secondary);
+}
+
+/* ── Primary action button ───────────────────────────────── */
+.mvr-btn-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  width: 100%;
+  height: 44px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: none;
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: filter var(--transition-fast), transform var(--transition-fast);
+}
+.mvr-btn-primary:hover  { filter: brightness(1.1); }
+.mvr-btn-primary:active { transform: scale(0.98); }
+.mvr-btn-primary:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  filter: none;
+}
+
+/* ── Secondary / ghost button ────────────────────────────── */
+.mvr-btn-ghost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  width: 100%;
+  height: 40px;
+  background: var(--surface-container);
+  color: var(--on-surface-variant);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+.mvr-btn-ghost:hover {
+  border-color: var(--outline);
+  color: var(--on-surface);
+}
+
+/* ── Row of equal-width ghost buttons ────────────────────── */
+.mvr-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-sm);
+}
+.mvr-btn-row .mvr-btn-ghost { width: auto; }
+
+/* ── Enter VR floating pill ──────────────────────────────── */
+#mvr-enter-vr-btn {
+  position: fixed;
+  bottom: var(--space-lg);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 150;
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-lg);
+  height: 48px;
+
+  background: var(--surface-container-high);
+  border: 1px solid var(--glass-border-active);
+  border-radius: var(--radius-full);
+  color: var(--primary-container);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background var(--transition-fast), box-shadow var(--transition-fast);
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.12);
+}
+#mvr-enter-vr-btn:hover {
+  background: var(--surface-bright);
+  box-shadow: 0 0 32px rgba(34, 211, 238, 0.22);
+}
+#mvr-enter-vr-btn svg {
+  width: 18px; height: 18px;
+  stroke: currentColor; fill: none;
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+body.vr-active #mvr-enter-vr-btn { display: none; }
+
+/* ── Mobile: bottom sheet mode ───────────────────────────── */
+@media (max-width: 768px) {
+  .mvr-panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-height: 60vh;
+    bottom: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    transform: translateY(0);
+    z-index: 100;
+  }
+  .mvr-panel.collapsed       { transform: translateY(100%); }
+  .mvr-panel-left.collapsed  { transform: translateY(100%); }
+  .mvr-panel-right.collapsed { transform: translateY(100%); }
+
+  /* Only one panel visible at a time on mobile */
+  .mvr-panel-right { display: none; }
+  .mvr-panel-left.has-molecule + .mvr-panel-right {
+    display: flex;
+  }
+
+  /* Bottom sheet drag handle */
+  .mvr-panel::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 4px;
+    background: var(--outline-variant);
+    border-radius: var(--radius-full);
+    margin: 0 auto var(--space-md);
+  }
+}
+
+/* ── Share modal ─────────────────────────────────────────── */
+.mvr-share-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+}
+.mvr-share-modal {
+  background: var(--surface-container);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  width: min(480px, 92vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.mvr-share-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mvr-share-modal-title {
+  font-size: var(--text-title-sm);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.mvr-share-preview {
+  width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--outline-variant);
+  object-fit: contain;
+  max-height: 260px;
+  background: #000;
+}
+.mvr-share-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+.mvr-share-actions .mvr-btn-primary,
+.mvr-share-actions .mvr-btn-secondary {
+  flex: 1;
+  font-size: var(--text-body-sm);
+}
+.mvr-btn-secondary {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm) var(--space-md);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.mvr-btn-secondary:hover { background: var(--surface-container-highest); }
+.mvr-share-url-row { display: flex; gap: var(--space-sm); }
+.mvr-share-url-input {
+  flex: 1;
+  background: var(--surface-container-high);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  color: var(--on-surface-variant);
+  font-size: var(--text-body-sm);
+  padding: var(--space-xs) var(--space-sm);
+  outline: none;
+}
+.mvr-share-toast {
+  text-align: center;
+  font-size: var(--text-body-sm);
+  color: var(--secondary);
+  padding: var(--space-xs) 0;
+}
