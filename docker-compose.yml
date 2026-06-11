@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
+    ports:
+      - "3001:3001"
     environment:
       PORT: "3001"
       # Allow requests from the nginx container (Origin will be https://<local-ip>).
