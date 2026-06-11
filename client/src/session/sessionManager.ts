@@ -17,8 +17,22 @@ import type {
 import type { TrajectoryFrame } from "../World/TrajectoryPlayer";
 
 const SERVER_BASE = import.meta.env.VITE_SERVER_URL || "";
+
+// ngrok free tier returns an interstitial page for browser requests unless
+// this header is present. Has no effect on non-ngrok servers.
+const EXTRA_HEADERS: Record<string, string> = import.meta.env.VITE_SERVER_URL
+  ? { "ngrok-skip-browser-warning": "true" }
+  : {};
+  
 const SESSION_STORAGE_KEY = "molecularvr_session_id";
 const POLL_INTERVAL_MS = 1500;
+
+ function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+    return fetch(url, {
+      ...init,
+      headers: { ...EXTRA_HEADERS, ...(init?.headers ?? {}) },
+    });
+  }
 
 export class SessionManager {
   // private sessionId: string | null = null;
@@ -71,7 +85,7 @@ export class SessionManager {
     sessionId: string,
   ): Promise<SessionStatusResponse | null> {
     try {
-      const res = await fetch(`${SERVER_BASE}/api/status/${sessionId}`);
+      const res = await apiFetch(`${SERVER_BASE}/api/status/${sessionId}`);
       if (!res.ok) return null;
       return (await res.json()) as SessionStatusResponse;
     } catch {
@@ -85,7 +99,7 @@ export class SessionManager {
     topologyFile: File,
     trajectoryFile: File | null,
   ): Promise<InitSessionResponse> {
-    const res = await fetch(`${SERVER_BASE}/api/sessions/init`, {
+    const res = await apiFetch(`${SERVER_BASE}/api/sessions/init`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -111,7 +125,7 @@ export class SessionManager {
       formData.append("trajectory", trajectoryFile);
     }
 
-    const res = await fetch(
+    const res = await apiFetch(
       `${SERVER_BASE}/api/upload?sessionId=${sessionId}`,
       {
         method: "POST",
@@ -142,7 +156,7 @@ export class SessionManager {
         }
 
         try {
-          const res = await fetch(`${SERVER_BASE}/api/status/${sessionId}`);
+          const res = await apiFetch(`${SERVER_BASE}/api/status/${sessionId}`);
           const status = (await res.json()) as SessionStatusResponse;
           onProgress(status);
 
@@ -175,7 +189,7 @@ export class SessionManager {
     pIndices: number[];
     moleculeTypes: Record<string, MoleculeTypeCode>;
   }> {
-    const res = await fetch(`${SERVER_BASE}/api/trajectory/${sessionId}`);
+    const res = await apiFetch(`${SERVER_BASE}/api/trajectory/${sessionId}`);
     if (!res.ok)
       throw new Error(`Failed to fetch trajectory: ${res.statusText}`);
 
@@ -216,7 +230,7 @@ export class SessionManager {
     const formData = new FormData();
     formData.append("topology", topologyFile);
 
-    const res = await fetch(`${SERVER_BASE}/api/ss`, {
+    const res = await apiFetch(`${SERVER_BASE}/api/ss`, {
       method: "POST",
       body: formData,
     });
