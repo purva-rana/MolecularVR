@@ -1,0 +1,36 @@
+# Keep build contexts lean
+
+# Dependencies (rebuilt inside containers)
+node_modules
+**/node_modules
+
+# Build artifacts
+client/dist
+server/dist
+
+# Runtime-generated files
+server/uploads
+server/molecular_vr.db
+server/molecular_vr.db-shm
+server/molecular_vr.db-wal
+server/trajectory_processing
+
+# Dev files not needed in image
+**/*.local
+**/.env
+certs
+
+# Python artifacts
+**/__pycache__
+**/*.pyc
+**/venv
+**/.venv
+
+# Sample data (large, not needed in images)
+data/
+
+# Docs / misc
+*.md
+!README.md
+demos
+docs

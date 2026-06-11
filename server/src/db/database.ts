@@ -11,7 +11,7 @@ import { fileURLToPath } from "url";
 import type { TrajectoryStatus } from "../shared/types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, "../../molecular_vr.db");
+const DB_PATH = process.env.DB_PATH ?? path.join(__dirname, "../../molecular_vr.db");
 
 let db: Database.Database;
 

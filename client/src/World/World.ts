@@ -206,8 +206,8 @@ export class World {
     this.vrPanel.build();
     await this.vrPanel.waitForFonts();
     // Dev: show panel in world space on the left so it is inspectable without a headset.
-    this.vrPanel.placeDesktop(this.scene);
-    this.vrPanel.show();
+    // this.vrPanel.placeDesktop(this.scene);
+    // this.vrPanel.show();
     console.log("[World] VR Panel initialized");
 
     // -- Initialize interaction system ( Desktop + VR) ------------------------------

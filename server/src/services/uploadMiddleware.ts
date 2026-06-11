@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOAD_DIR = path.join(__dirname, "../../uploads");
+const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(__dirname, "../../uploads");
 
 // Ensure uploads dir exists
 if (!fs.existsSync(UPLOAD_DIR)) {
