@@ -7,7 +7,7 @@ services:
       PORT: "3001"
       # Allow requests from the nginx container (Origin will be https://<local-ip>).
       # Set to your specific IP in production.
-      CORS_ORIGIN: "*"
+      CORS_ORIGIN: https://molecular-vr.vercel.app
       DB_PATH: /data/molecular_vr.db
       UPLOAD_DIR: /data/uploads
     volumes:
