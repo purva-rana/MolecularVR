@@ -10,8 +10,4 @@ export default defineConfig({
       },
     },
   },
-  define: {
-    // Fallback so SessionManager works without a .env file in dev
-    "import.meta.env.VITE_SERVER_URL": JSON.stringify(""),
-  },
 });
