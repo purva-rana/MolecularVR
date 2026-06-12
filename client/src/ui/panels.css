@@ -405,7 +405,7 @@ body.vr-active #mvr-enter-vr-btn { display: none; }
     border-right: none;
     border-bottom: none;
     /* Start collapsed — FAB buttons open them */
-    transform: translateY(90%);
+    transform: translateY(0);
     z-index: 100;
   }
   .mvr-panel.collapsed       { transform: translateY(100%); }

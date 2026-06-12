@@ -390,7 +390,7 @@ export class World {
       this.axesGroup = this.createSceneAxes();
       this.axesGroup.visible = this.axesVisible;
     }
-    this.attachAxesToMolecule();
+    this.attachAxesToScene();
 
     //orbit controls target to center
     this.controls.target.set(0, 0, 0);
@@ -513,15 +513,15 @@ export class World {
   }
 
   /**
-   * Attaches the axes group to the molecule group with position = molecule centroid.
-   * This means axes always appear at the molecule's visual centre regardless of
-   * group.position offset or VR scale.
+   * Adds the axes group directly to the scene at world origin (0,0,0).
+   * On desktop the molecule is also centred at origin so they overlap naturally.
+   * In VR they mark the user's spawn point as a fixed reference frame.
    */
-  private attachAxesToMolecule(): void {
-    if (!this.axesGroup || !this.moleculeController) return;
-    this.axesGroup.position.copy(this.moleculeController.centroid);
-    if (this.axesGroup.parent !== this.moleculeController.group) {
-      this.moleculeController.group.add(this.axesGroup);
+  private attachAxesToScene(): void {
+    if (!this.axesGroup) return;
+    this.axesGroup.position.set(0, 0, 0);
+    if (this.axesGroup.parent !== this.scene) {
+      this.scene.add(this.axesGroup);
     }
   }
 
