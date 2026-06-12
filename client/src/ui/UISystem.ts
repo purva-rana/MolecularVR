@@ -54,6 +54,7 @@ export class UISystem {
   private uploadPanel!: FileUploadPanel;
   private controlsPanel!: ControlsPanel;
   private vrButton!: EnterVRButton;
+  private mobileFABBar: HTMLElement | null = null;
 
   // FPS tracking
   private frameCount = 0;
@@ -94,6 +95,15 @@ export class UISystem {
     this.uploadPanel?.mount(this.container);
     this.controlsPanel?.mount(this.container);
     this.vrButton?.mount(this.container);
+
+    // On mobile, panels are bottom sheets opened by FABs — start both collapsed
+    if (window.innerWidth <= 768) {
+      this.uploadPanel.collapse();
+      this.controlsPanel.collapse();
+    }
+
+    this.mobileFABBar = this.buildMobileFABs();
+    this.container.appendChild(this.mobileFABBar);
 
     this.wireToolbarCallbacks();
     this.wireControlsPanelCallbacks();
@@ -154,6 +164,13 @@ export class UISystem {
     const layers = this.moleculeController.getSubsetLayers();
     this.controlsPanel.resetToLoadDefaults();  // reset repr select + atom/bond toggles to ball-stick
     this.controlsPanel.setSubsetLayers(layers);
+    // Reveal controls FAB on mobile once a molecule is loaded
+    this.mobileFABBar?.querySelector<HTMLElement>("#mvr-fab-controls")?.classList.add("visible");
+  }
+
+  /** Wire axes visibility callback — called by World.ts after init. */
+  onAxesToggle(cb: (visible: boolean) => void): void {
+    this.controlsPanel?.onAxesToggle(cb);
   }
 
   setActiveStructureName(name: string): void {
@@ -184,7 +201,7 @@ export class UISystem {
   /** Set desktop/VR mode. Called from World.ts on XR session start/end. */
   setVRMode(active: boolean): void {
     this.toolbar?.setVRMode(active);
-    // CSS on body.vr-active handles panel visibility - no JS needed.
+    // CSS on body.vr-active handles panel/FAB visibility via the !important rule.
   }
 
   /**
@@ -269,6 +286,72 @@ export class UISystem {
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
+
+  /**
+   * Two floating action buttons for mobile:
+   *   Upload FAB  — always visible, opens the file upload bottom sheet
+   *   Controls FAB — hidden until a molecule loads (showable via .visible class)
+   * Only one panel is open at a time; tapping the active FAB closes it.
+   */
+  private buildMobileFABs(): HTMLElement {
+    const bar = document.createElement("div");
+    bar.id = "mvr-mobile-fab";
+
+    const ICON_UPLOAD = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+    const ICON_SLIDERS = `<svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`;
+
+    const uploadBtn = document.createElement("button");
+    uploadBtn.className = "mvr-fab-btn";
+    uploadBtn.id = "mvr-fab-upload";
+    uploadBtn.title = "Load Structure";
+    uploadBtn.innerHTML = ICON_UPLOAD;
+
+    const controlsBtn = document.createElement("button");
+    controlsBtn.className = "mvr-fab-btn";
+    controlsBtn.id = "mvr-fab-controls";
+    controlsBtn.title = "Molecular Controls";
+    controlsBtn.innerHTML = ICON_SLIDERS;
+
+    bar.appendChild(uploadBtn);
+    bar.appendChild(controlsBtn);
+
+    // Track which panel is open so we know whether a tap is open or close
+    let activePanel: "upload" | "controls" | null = null;
+
+    const openUpload = () => {
+      this.controlsPanel.collapse();
+      this.uploadPanel.expand();
+      activePanel = "upload";
+      uploadBtn.classList.add("active");
+      controlsBtn.classList.remove("active");
+    };
+
+    const openControls = () => {
+      this.uploadPanel.collapse();
+      this.controlsPanel.expand();
+      activePanel = "controls";
+      controlsBtn.classList.add("active");
+      uploadBtn.classList.remove("active");
+    };
+
+    const closeAll = () => {
+      this.uploadPanel.collapse();
+      this.controlsPanel.collapse();
+      activePanel = null;
+      uploadBtn.classList.remove("active");
+      controlsBtn.classList.remove("active");
+    };
+
+    uploadBtn.addEventListener("click", () => {
+      activePanel === "upload" ? closeAll() : openUpload();
+    });
+
+    controlsBtn.addEventListener("click", () => {
+      activePanel === "controls" ? closeAll() : openControls();
+    });
+
+    return bar;
+  }
 
   private applyTheme(isDark: boolean): void {
     if (isDark) {
