@@ -36,7 +36,6 @@ import { SessionManager } from "../session/sessionManager";
 //  in front at ~1.5m distance, at comfortable eye height.
 // ----------------------------------------------------------------------------------------------
 
-
 export class World {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -78,6 +77,13 @@ export class World {
   // Controller rays for visual feedback
   private rayLeft: THREE.Line | null = null;
   private rayRight: THREE.Line | null = null;
+
+  // Scene helpers
+  private axesGroup: THREE.Group | null = null;
+  private axesVisible = false;
+  private vrRoom: THREE.Group | null = null;
+  private vrRoomVisible = true; // shown by default when entering VR
+  private vrEventsRegistered = false; // guard against duplicate listeners on reload
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -199,7 +205,7 @@ export class World {
     );
 
     // -- VR panel ----------------------------------------------------------------------------
-    if(this.vrPanel){
+    if (this.vrPanel) {
       this.vrPanel.dispose();
     }
     this.vrPanel = new MolecularUIPanel(this.moleculeController);
@@ -277,31 +283,63 @@ export class World {
       }
       console.log("[World] XR session started");
 
-      // Hide DOM controls - invisible inside a headset.
-      // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = false;
 
-      // Move panel to right-of-FOV spawn position in scene (not camera-parented).
       const xrCamera = this.renderer.xr.getCamera();
       this.vrPanel.placeVR(this.scene, xrCamera);
       this.vrPanel.show();
 
-      // Position camera reference so molecule is in front, not inside
-      this.moleculeController.group.position.set(20, 1.2, -10.0);
+      // Place molecule in front of the user at table-model scale.
+      // Ångström coords × 0.01 = metres  →  50 Å protein ≈ 50 cm across.
+      const VR_MOLECULE_SCALE = 0.01;
+      const VR_MOLECULE_FORWARD_M = 1.2; // metres ahead of user
+
+      const vrCamPos = new THREE.Vector3();
+      xrCamera.getWorldPosition(vrCamPos);
+
+      // Use only the horizontal component of camera forward so the molecule
+      // doesn't inherit head pitch (stays at a fixed height in the room).
+      const vrForward = new THREE.Vector3(0, 0, -1)
+        .applyQuaternion(xrCamera.quaternion)
+        .setY(0)
+        .normalize();
+
+      const vrMoleculeTarget = vrCamPos
+        .clone()
+        .addScaledVector(vrForward, VR_MOLECULE_FORWARD_M);
+      vrMoleculeTarget.y = vrCamPos.y - 0.1; // slightly below eye line
+
+      const c = this.moleculeController.centroid;
+      this.moleculeController.group.scale.setScalar(VR_MOLECULE_SCALE);
+      this.moleculeController.group.position.set(
+        vrMoleculeTarget.x - VR_MOLECULE_SCALE * c.x,
+        vrMoleculeTarget.y - VR_MOLECULE_SCALE * c.y,
+        vrMoleculeTarget.z - VR_MOLECULE_SCALE * c.z,
+      );
+
+      // Spawn VR room
+      this.vrRoom = this.createVRRoom();
+      this.scene.add(this.vrRoom);
+      this.vrRoom.visible = this.vrRoomVisible;
     });
 
     this.renderer.xr.addEventListener("sessionend", () => {
       console.log("[World] XR session ended");
-      // this.ui.setDOMPanelVisible(true);
       this.controls.enabled = true;
 
-      // Hide panel and restore desktop dev position.
       this.vrPanel.hide();
       this.vrPanel.placeDesktop(this.scene);
       this.vrPanel.show();
 
-      // Restore molecule position for desktop mode
-      this.moleculeController.group.position.set(0, 0, 0);
+      // resetTransform() restores scale(1) and position(-centroid) for desktop
+      this.moleculeController.resetTransform();
+
+      // Tear down VR room
+      if (this.vrRoom) {
+        this.scene.remove(this.vrRoom);
+        this.disposeVRRoom();
+        this.vrRoom = null;
+      }
     });
 
     // -- ThreeMeshUI update - must run every frame for interaction to work -------------------------
@@ -329,7 +367,30 @@ export class World {
     this.keyboard.register("arrowright", () => {
       this.moleculeController.rotate("y", ROT_SPEED);
     });
-    // this.keyboard.setTrajectoryPlayer(trajectoryPlayer);
+
+    // 'a' — toggle axes,  'r' — toggle VR room visibility
+    this.keyboard.register("a", () => this.toggleAxes());
+    this.keyboard.register("r", () => this.toggleVRRoom());
+
+    // VR panel dispatches custom events for axes/room since it can't call World directly
+    if (!this.vrEventsRegistered) {
+      document.addEventListener("mvr:toggleAxes", () => this.toggleAxes());
+      document.addEventListener("mvr:toggleVRRoom", () => this.toggleVRRoom());
+      this.vrEventsRegistered = true;
+    }
+
+    // Wire axes toggle from the desktop ControlsPanel
+    this.ui?.onAxesToggle((visible) => {
+      this.axesVisible = visible;
+      if (this.axesGroup) this.axesGroup.visible = visible;
+    });
+
+    // Create axes group once and attach to the current molecule
+    if (!this.axesGroup) {
+      this.axesGroup = this.createSceneAxes();
+      this.axesGroup.visible = this.axesVisible;
+    }
+    this.attachAxesToMolecule();
 
     //orbit controls target to center
     this.controls.target.set(0, 0, 0);
@@ -418,6 +479,100 @@ export class World {
     // this.controls.target.set(0, 0, 0);
     // this.controls.update();
     this.controls.reset();
+  }
+
+  // -- Scene helpers: axes & VR room -------------------------------------------------------
+
+  private createSceneAxes(): THREE.Group {
+    const group = new THREE.Group();
+    // Size in Ångströms — extends well past any typical structure
+    const HALF_LEN = 100;
+
+    const addAxis = (direction: [number, number, number], color: number) => {
+      const points = [
+        new THREE.Vector3(...direction).multiplyScalar(-HALF_LEN),
+        new THREE.Vector3(...direction).multiplyScalar(HALF_LEN),
+      ];
+      group.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(points),
+          new THREE.LineBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.35,
+          }),
+        ),
+      );
+    };
+
+    addAxis([1, 0, 0], 0xff4444); // X — red
+    addAxis([0, 1, 0], 0x44dd44); // Y — green
+    addAxis([0, 0, 1], 0x4488ff); // Z — blue
+
+    return group;
+  }
+
+  /**
+   * Attaches the axes group to the molecule group with position = molecule centroid.
+   * This means axes always appear at the molecule's visual centre regardless of
+   * group.position offset or VR scale.
+   */
+  private attachAxesToMolecule(): void {
+    if (!this.axesGroup || !this.moleculeController) return;
+    this.axesGroup.position.copy(this.moleculeController.centroid);
+    if (this.axesGroup.parent !== this.moleculeController.group) {
+      this.moleculeController.group.add(this.axesGroup);
+    }
+  }
+
+  private toggleAxes(): void {
+    this.axesVisible = !this.axesVisible;
+    if (this.axesGroup) this.axesGroup.visible = this.axesVisible;
+  }
+
+  private createVRRoom(): THREE.Group {
+    const roomGroup = new THREE.Group();
+
+    // Grid floor — 12 m × 12 m, 0.5 m cell size, emerald tones
+    const grid = new THREE.GridHelper(12, 24, 0x1a4a3a, 0x0d2420);
+    const gridMaterials = Array.isArray(grid.material)
+      ? (grid.material as THREE.LineBasicMaterial[])
+      : [grid.material as THREE.LineBasicMaterial];
+    gridMaterials.forEach((m) => {
+      m.transparent = true;
+      m.opacity = 0.5;
+    });
+    roomGroup.add(grid);
+
+    // Solid dark floor plane underneath the grid for visual depth
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0x050f0d,
+        transparent: true,
+        opacity: 0.7,
+      }),
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = -0.002; // just below grid lines
+    roomGroup.add(floorMesh);
+
+    return roomGroup;
+  }
+
+  private disposeVRRoom(): void {
+    this.vrRoom?.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material;
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else mat?.dispose();
+    });
+  }
+
+  private toggleVRRoom(): void {
+    this.vrRoomVisible = !this.vrRoomVisible;
+    if (this.vrRoom) this.vrRoom.visible = this.vrRoomVisible;
   }
 
   // -- VR molecule controls ---------------------------------------------------------------

@@ -133,6 +133,7 @@ export class ControlsPanel {
   private recenterCbs: Array<() => void> = [];
   private screenshotCbs: Array<() => void> = [];
   private shareCbs: Array<() => void> = [];
+  private axesCbs: Array<(visible: boolean) => void> = [];
   // Per-subset callbacks — layer is always the exact SubsetLayer (base or _h)
   private subsetMasterCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
   private subsetAtomsCbs: Array<(layer: SubsetLayer, v: boolean) => void> = [];
@@ -669,6 +670,9 @@ export class ControlsPanel {
   onShare(cb: () => void): void {
     this.shareCbs.push(cb);
   }
+  onAxesToggle(cb: (visible: boolean) => void): void {
+    this.axesCbs.push(cb);
+  }
   onSubsetVisibilityChange(cb: (layer: SubsetLayer, v: boolean) => void): void {
     this.subsetMasterCbs.push(cb);
   }
@@ -814,6 +818,13 @@ export class ControlsPanel {
 
       <!-- Bottom actions -->
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:var(--space-sm);">
+        <div class="mvr-toggle-row">
+          <span class="mvr-toggle-label">Show Axes</span>
+          <label class="mvr-toggle">
+            <input type="checkbox" class="js-axes-toggle"/>
+            <span class="mvr-toggle-track"></span>
+          </label>
+        </div>
         <button class="mvr-btn-ghost js-recenter-btn" style="width:100%;">
           ${ICON_CROSSHAIR} Recenter Molecule
         </button>
@@ -865,5 +876,10 @@ export class ControlsPanel {
     panel
       .querySelector(".js-share-btn")!
       .addEventListener("click", () => this.shareCbs.forEach((cb) => cb()));
+
+    const axesCheckbox = panel.querySelector<HTMLInputElement>(".js-axes-toggle")!;
+    axesCheckbox.addEventListener("change", () => {
+      this.axesCbs.forEach((cb) => cb(axesCheckbox.checked));
+    });
   }
 }

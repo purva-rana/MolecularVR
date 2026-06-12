@@ -404,18 +404,18 @@ body.vr-active #mvr-enter-vr-btn { display: none; }
     border-left: none;
     border-right: none;
     border-bottom: none;
-    transform: translateY(0);
+    /* Start collapsed — FAB buttons open them */
+    transform: translateY(90%);
     z-index: 100;
   }
   .mvr-panel.collapsed       { transform: translateY(100%); }
   .mvr-panel-left.collapsed  { transform: translateY(100%); }
   .mvr-panel-right.collapsed { transform: translateY(100%); }
+  /* Right panel visible on mobile — FAB JS manages which one is open */
+  .mvr-panel-right           { display: flex; }
 
-  /* Only one panel visible at a time on mobile */
-  .mvr-panel-right { display: none; }
-  .mvr-panel-left.has-molecule + .mvr-panel-right {
-    display: flex;
-  }
+  /* Desktop toggle tabs aren't usable as bottom-sheet handles; hide them */
+  .mvr-panel-toggle-tab { display: none; }
 
   /* Bottom sheet drag handle */
   .mvr-panel::before {
@@ -426,8 +426,58 @@ body.vr-active #mvr-enter-vr-btn { display: none; }
     background: var(--outline-variant);
     border-radius: var(--radius-full);
     margin: 0 auto var(--space-md);
+    flex-shrink: 0;
   }
 }
+
+/* ── Mobile FAB bar ──────────────────────────────────────── */
+#mvr-mobile-fab {
+  position: fixed;
+  bottom: calc(var(--space-lg, 16px) + 60px); /* sits above the Enter VR pill */
+  left: 50%;
+  transform: translateX(-50%);
+  display: none; /* desktop: hidden */
+  gap: 12px;
+  z-index: 150;
+}
+@media (max-width: 768px) {
+  #mvr-mobile-fab { display: flex; }
+}
+body.vr-active #mvr-mobile-fab { display: none !important; }
+
+.mvr-fab-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-container-high);
+  border: 1px solid var(--glass-border);
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast),
+              box-shadow var(--transition-fast);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.mvr-fab-btn.active,
+.mvr-fab-btn:hover {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.2);
+}
+.mvr-fab-btn svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Controls FAB hidden until a molecule is loaded */
+#mvr-fab-controls { display: none; }
+#mvr-fab-controls.visible { display: flex; }
 
 /* ── Share modal ─────────────────────────────────────────── */
 .mvr-share-modal-backdrop {

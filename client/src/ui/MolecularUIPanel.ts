@@ -187,6 +187,9 @@ export class MolecularUIPanel {
       scene.add(this.root);
     }
 
+    // Reset scale — placeDesktop sets scale 35; in VR block widths are in metres so scale must be 1
+    this.root.scale.setScalar(1);
+
     // Spawn right of user's forward direction, at standing eye height
     xrCamera.getWorldPosition(this.root.position);
     xrCamera.getWorldQuaternion(this.root.quaternion);
@@ -1083,11 +1086,14 @@ export class MolecularUIPanel {
         onClick: () => this.controller.resetTransform(),
       },
       {
-        label: "CAPTURE",
-        onClick: () => {
-          // Screenshot is handled by UISystem on desktop; no-op in VR for now.
-          console.log("[MolecularUIPanel] Capture requested");
-        },
+        label: "AXES",
+        onClick: () =>
+          document.dispatchEvent(new CustomEvent("mvr:toggleAxes")),
+      },
+      {
+        label: "ROOM",
+        onClick: () =>
+          document.dispatchEvent(new CustomEvent("mvr:toggleVRRoom")),
       },
     ];
 
