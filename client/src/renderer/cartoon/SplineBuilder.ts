@@ -84,6 +84,22 @@ function buildSplinePointSideVectors(
       : new THREE.Vector3(0, 1, 0),
   );
 
+  // Sign-correct per-residue O vectors before smoothing.
+  //
+  // In beta strands the carbonyl O alternates ~180° between adjacent residues
+  // (each O hydrogen-bonds to the opposite face of the sheet). Without this
+  // pass, Gaussian smoothing of opposing vectors cancels to near-zero, which
+  // normalises to an arbitrary direction and produces the "violently twisting
+  // sheet" artifact visible in the renderer.
+  //
+  // Apply to ALL residues (not just E) so that coil→sheet boundaries don't
+  // re-introduce sign flips at the edge of the smoothing window.
+  for (let i = 1; i < n; i++) {
+      if (rawPerResidue[i].dot(rawPerResidue[i - 1]) < 0) {
+        rawPerResidue[i].negate();
+    }
+  }
+
   // Smooth helix residues to remove per-residue ~100° O alternation
   const smoothedPerResidue = gaussianSmoothHelixSideVectors(residues, rawPerResidue);
 

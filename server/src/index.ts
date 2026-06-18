@@ -3,7 +3,7 @@ import cors from "cors";
 import { apiRouter } from "./routes/api.js";
 
 const app = express();
-const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
+const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3001;
 
 const CORS_ORIGIN = process.env.CORS_ORIGIN ?? "http://localhost:5173";
 app.use(cors({ origin: CORS_ORIGIN }));
