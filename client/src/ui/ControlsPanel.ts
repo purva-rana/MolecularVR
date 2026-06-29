@@ -766,8 +766,9 @@ export class ControlsPanel {
           <option value="custom">Custom</option>
         </select>
       </div>
-
-      <div class="mvr-divider"></div>
+        
+      <!-- Atom inspector -->
+      <div class="mvr-atom-inspector" id="atom-inspector" style="display:none;"></div>
 
       <!-- Per-component tree (hidden until molecule loaded) -->
       <div id="subset-section" style="display:none;">
@@ -786,8 +787,6 @@ export class ControlsPanel {
 
       <div class="mvr-divider"></div>
 
-      <!-- Atom inspector -->
-      <div class="mvr-atom-inspector" id="atom-inspector" style="display:none;"></div>
 
       <!-- Trajectory controls -->
       <div id="trajectory-section" style="display:none;flex-direction:column;gap:var(--space-md);">

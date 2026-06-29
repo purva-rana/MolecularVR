@@ -1,9 +1,14 @@
 import { defineConfig } from "vite";
+import path from "path";
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
   server: {
     proxy: {
-      // During dev, forward /api requests to the Express server
       "/api": {
         target: "http://localhost:3001",
         changeOrigin: true,

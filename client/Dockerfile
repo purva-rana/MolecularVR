@@ -18,14 +18,11 @@ COPY client/ ./client/
 # and nginx proxies /api to the server container at runtime.
 RUN cd client && npm run build
 
-
-# ── Stage 2: Serve ────────────────────────────────────────────────────────────
-FROM nginx:alpine
-
-COPY --from=builder /app/client/dist /usr/share/nginx/html
-COPY client/nginx.conf /etc/nginx/conf.d/default.conf
-
-# SSL certs are bind-mounted at runtime via docker-compose (machine-specific IP SANs)
-# Expected mount: ./certs/cert.pem and ./certs/key.pem → /etc/nginx/ssl/
-
-EXPOSE 80 443
+FROM node:20-slim
+RUN npm install -g serve
+WORKDIR /app
+COPY --from=builder /app/client/dist ./dist
+COPY client/entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
+EXPOSE 5000
+ENTRYPOINT ["./entrypoint.sh"]

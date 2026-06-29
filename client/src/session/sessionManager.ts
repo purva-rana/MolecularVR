@@ -15,8 +15,9 @@ import type {
   MoleculeTypeCode,
 } from "../shared/types";
 import type { TrajectoryFrame } from "../World/TrajectoryPlayer";
+import { SERVER_URL } from '@/config'
 
-const SERVER_BASE = import.meta.env.VITE_SERVER_URL || "";
+const SERVER_BASE = SERVER_URL || "";
 
 // ngrok free tier returns an interstitial page for browser requests unless
 // this header is present. Has no effect on non-ngrok servers.
@@ -86,9 +87,11 @@ export class SessionManager {
   ): Promise<SessionStatusResponse | null> {
     try {
       const res = await apiFetch(`${SERVER_BASE}/api/status/${sessionId}`);
+      console.log(SERVER_BASE);
       if (!res.ok) return null;
       return (await res.json()) as SessionStatusResponse;
     } catch {
+      console.log(SERVER_BASE);
       return null;
     }
   }
