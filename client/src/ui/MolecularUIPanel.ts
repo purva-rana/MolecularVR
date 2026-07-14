@@ -82,8 +82,10 @@ const BUTTON_GAP = 0.016;
 const DESKTOP_POSITION = new THREE.Vector3(-35, 1.35, -0.1);
 const DESKTOP_ROT_Y = 0.4;
 
-// Right of FOV in VR — offset from camera on sessionstart, not locked
-const VR_SPAWN_OFFSET_X = 0.5; // metres right of forward axis
+// Left of FOV in VR so the molecule (spawned on the forward axis) is not obscured.
+// Panel is NOT camera-parented; grab to reposition. HUD button respawns it if lost.
+const VR_SPAWN_OFFSET_X = -0.42; // metres left of forward axis
+const VR_SPAWN_OFFSET_Y = -0.05; // metres below eye line
 const VR_SPAWN_OFFSET_Z = -0.9; // metres in front
 
 /* -- Helpers -------------------------------------------------------------- */
@@ -128,6 +130,17 @@ export class MolecularUIPanel {
   private frameValueText: ThreeMeshUI.Text | null = null;
   private speedValueText: ThreeMeshUI.Text | null = null;
   private playButtonText: ThreeMeshUI.Text | null = null;
+
+  // Atom info card refs — built once at construction, updated via .set() on
+  // selection. Never removed/re-added, so it never trips the layout bug
+  // documented on forceRelayout().
+  private atomInfoElementText: ThreeMeshUI.Text | null = null;
+  private atomInfoNameText: ThreeMeshUI.Text | null = null;
+  private atomInfoIndexText: ThreeMeshUI.Text | null = null;
+  private atomInfoResidueText: ThreeMeshUI.Text | null = null;
+  private atomInfoChainText: ThreeMeshUI.Text | null = null;
+  private atomInfoBFactorText: ThreeMeshUI.Text | null = null;
+  private atomInfoOccupancyText: ThreeMeshUI.Text | null = null;
 
   constructor(
     controller: MoleculeController,
@@ -190,11 +203,13 @@ export class MolecularUIPanel {
     // Reset scale — placeDesktop sets scale 35; in VR block widths are in metres so scale must be 1
     this.root.scale.setScalar(1);
 
-    // Spawn right of user's forward direction, at standing eye height
+    // Spawn left of user's forward direction so the molecule (on the centre axis) is visible.
+    // Scale is 1 — ThreeMeshUI block dimensions are already in metres.
     xrCamera.getWorldPosition(this.root.position);
     xrCamera.getWorldQuaternion(this.root.quaternion);
     this.root.translateZ(VR_SPAWN_OFFSET_Z);
     this.root.translateX(VR_SPAWN_OFFSET_X);
+    this.root.translateY(VR_SPAWN_OFFSET_Y);
 
     this.refreshButton.visible = false;
   }
@@ -205,6 +220,7 @@ export class MolecularUIPanel {
     console.log("[MolecularUIPanel] Building...");
 
     this.root.add(this.buildHeader());
+    this.root.add(this.buildAtomInfoCard());
     this.root.add(this.buildRepresentationCard());
     this.root.add(this.buildColorCard());
     this.root.add(this.buildDynamicComponentsCard());
@@ -256,6 +272,13 @@ export class MolecularUIPanel {
     this.frameValueText = null;
     this.speedValueText = null;
     this.playButtonText = null;
+    this.atomInfoElementText = null;
+    this.atomInfoNameText = null;
+    this.atomInfoIndexText = null;
+    this.atomInfoResidueText = null;
+    this.atomInfoChainText = null;
+    this.atomInfoBFactorText = null;
+    this.atomInfoOccupancyText = null;
   }
 
   /* -- Late binding --------------------------------------------------------- */
@@ -271,6 +294,10 @@ export class MolecularUIPanel {
       this.root.remove(actionsCard);
       this.root.add(trajectoryCard);
       this.root.add(actionsCard);
+      // root.add()/remove() does not mark root dirty for Block children — force
+      // a full relayout or the actions card (and everything after the insertion
+      // point) stays visually and positionally stuck where it was before.
+      this.forceRelayout();
       // Force a layout pass so the panel height settles before it is visible
       void this.waitForFonts();
     } else if (this.frameValueText) {
@@ -282,8 +309,46 @@ export class MolecularUIPanel {
 
   /* -- Atom info (called by World.ts on atom selection) --------------------- */
 
-  updateAtomInfo(_index: number | null, _atoms: Atom[]): void {
-    // No dedicated atom info section in this design; extend if needed.
+  updateAtomInfo(index: number | null, atoms: Atom[]): void {
+    const atom = index !== null ? atoms[index] : undefined;
+
+    if (!atom) {
+      (this.atomInfoElementText as any)?.set({ content: "-" });
+      (this.atomInfoNameText as any)?.set({ content: "NO SELECTION" });
+      (this.atomInfoIndexText as any)?.set({ content: "" });
+      (this.atomInfoResidueText as any)?.set({ content: "-" });
+      (this.atomInfoChainText as any)?.set({ content: "-" });
+      (this.atomInfoBFactorText as any)?.set({ content: "-" });
+      (this.atomInfoOccupancyText as any)?.set({ content: "-" });
+      return;
+    }
+
+    (this.atomInfoElementText as any)?.set({
+      content: atom.element?.trim() || "?",
+    });
+    (this.atomInfoNameText as any)?.set({
+      content: atom.atomName?.trim() || "ATOM",
+    });
+    (this.atomInfoIndexText as any)?.set({ content: `index ${index}` });
+
+    const residueLabel =
+      `${atom.residueName ?? ""} ${atom.residueSeq ?? ""}`.trim();
+    (this.atomInfoResidueText as any)?.set({ content: residueLabel || "-" });
+    (this.atomInfoChainText as any)?.set({
+      content: atom.chainId?.trim() || "-",
+    });
+    (this.atomInfoBFactorText as any)?.set({
+      content:
+        atom.bFactor != null && isFinite(atom.bFactor)
+          ? atom.bFactor.toFixed(2)
+          : "",
+    });
+    (this.atomInfoOccupancyText as any)?.set({
+      content:
+        atom.occupancy != null && isFinite(atom.occupancy)
+          ? atom.occupancy.toFixed(2)
+          : "",
+    });
   }
 
   /* -- Panel warmup (poll for stable layout before reveal) ----------------- */
@@ -315,6 +380,29 @@ export class MolecularUIPanel {
       };
       requestAnimationFrame(poll);
     });
+  }
+
+  /**
+   * Forces a full layout recompute of the entire panel tree.
+   *
+   * Why this is necessary: three-mesh-ui's Block.add()/remove() only request
+   * an update for INLINE children (text runs). For Block children — every
+   * card in this panel — add()/remove() silently rebuilds the children list
+   * but never marks the parent dirty. ThreeMeshUI.update() only processes
+   * components present in its internal requestedUpdates map, so a structural
+   * change (inserting/removing a card) is a complete no-op until something
+   * explicitly requests a layout update on an ancestor.
+   *
+   * This is why setTrajectoryPlayer()'s late card insertion left the actions
+   * row visually stuck in its pre-insertion position — and why the old
+   * "Refresh UI" button, which only called waitForFonts() (a passive height
+   * poll), did nothing: there was never a pending update for it to wait on.
+   *
+   * Call this anywhere root.add()/root.remove() reorders children, and from
+   * the refresh button so it's a genuine fail-safe.
+   */
+  private forceRelayout(): void {
+    (this.root as any).update(true, true, true);
   }
 
   /* ==========================================================================
@@ -377,6 +465,112 @@ export class MolecularUIPanel {
       backgroundColor: COLORS.border,
       backgroundOpacity: 0.6,
     });
+  }
+
+  /* -- Atom info card -------------------------------------------------------
+   * Built once at construction (never removed/re-added), so it's immune to
+   * the layout bug documented on forceRelayout(). Defaults to "no selection";
+   * World.ts drives updateAtomInfo() on every atom pick/deselect.
+   */
+  private buildAtomInfoCard(): ThreeMeshUI.Block {
+    const card = this.buildCard("ATOM INFO");
+
+    const headerRow = block({
+      width: CONTENT_WIDTH,
+      backgroundOpacity: 0,
+      padding: 0.004,
+      contentDirection: "row",
+      justifyContent: "start",
+      alignItems: "center",
+    });
+
+    const elementChip = block({
+      width: 0.034,
+      height: 0.034,
+      borderRadius: 0.004,
+      borderWidth: 0.001,
+      borderOpacity: 1,
+      borderColor: COLORS.border,
+      backgroundColor: COLORS.buttonBg,
+      backgroundOpacity: 0.95,
+      justifyContent: "center",
+      alignItems: "center",
+    });
+    this.atomInfoElementText = text("", {
+      fontSize: FONT_SIZE.body,
+      fontColor: COLORS.accent,
+    });
+    elementChip.add(this.atomInfoElementText);
+
+    const idColumn = block({
+      width: CONTENT_WIDTH - 0.05,
+      backgroundOpacity: 0,
+      padding: 0.004,
+      contentDirection: "column",
+      justifyContent: "center",
+      alignItems: "start",
+    });
+    this.atomInfoNameText = text("NO SELECTION", {
+      fontSize: FONT_SIZE.body,
+      fontColor: COLORS.text,
+    });
+    this.atomInfoIndexText = text("-", {
+      fontSize: FONT_SIZE.small,
+      fontColor: COLORS.textDim,
+    });
+    idColumn.add(this.atomInfoNameText);
+    idColumn.add(this.atomInfoIndexText);
+
+    headerRow.add(elementChip);
+    headerRow.add(spacer(0.01));
+    headerRow.add(idColumn);
+    card.add(headerRow);
+
+    const buildDetailRow = (label: string): ThreeMeshUI.Text => {
+      const row = block({
+        width: CONTENT_WIDTH,
+        height: 0.024,
+        backgroundOpacity: 0,
+        padding: 0.002,
+        contentDirection: "row",
+        justifyContent: "center",
+        alignItems: "center",
+      });
+
+      const labelBlock = block({
+        width: 0.14,
+        backgroundOpacity: 0,
+        justifyContent: "center",
+        alignItems: "start",
+      });
+      labelBlock.add(
+        text(label, { fontSize: FONT_SIZE.small, fontColor: COLORS.textDim }),
+      );
+
+      const valueBlock = block({
+        width: CONTENT_WIDTH - 0.14,
+        backgroundOpacity: 0,
+        justifyContent: "center",
+        alignItems: "end",
+      });
+      const valueText = text("-", {
+        fontSize: FONT_SIZE.small,
+        fontColor: COLORS.text,
+      });
+      valueBlock.add(valueText);
+
+      row.add(labelBlock);
+      row.add(valueBlock);
+      card.add(row);
+      return valueText;
+    };
+
+    this.atomInfoResidueText = buildDetailRow("RESIDUE");
+    this.atomInfoChainText = buildDetailRow("CHAIN");
+    this.atomInfoBFactorText = buildDetailRow("B-FACTOR");
+    this.atomInfoOccupancyText = buildDetailRow("OCCUPANCY");
+
+    return card;
   }
 
   /* -- Generic button builders -------------------------------------------- */
@@ -797,9 +991,13 @@ export class MolecularUIPanel {
         text(displayName, { fontSize: FONT_SIZE.body, fontColor: COLORS.text }),
       );
 
-      let masterEnabled = true;
+      let masterEnabled = this.controller.getToggleState(baseLayer).master;
       const { buttonBlock: toggleBlock, labelText: toggleText } =
-        this.buildButton(" ON ", { width: 0.06, height: 0.028, active: true });
+        this.buildButton(masterEnabled ? " ON " : "OFF", {
+          width: 0.06,
+          height: 0.028,
+          active: masterEnabled,
+        });
       toggleBlock.userData = {
         hover: () => {},
         unhover: () => {},
@@ -837,9 +1035,17 @@ export class MolecularUIPanel {
       });
 
       chips.forEach((chip) => {
-        let chipActive = true;
+        const layerState = this.controller.getToggleState(baseLayer);
+        let chipActive: boolean;
+        if (chip.type === "atoms") chipActive = layerState.atoms;
+        else if (chip.type === "bonds") chipActive = layerState.bonds;
+        else if (chip.type === "H")
+          chipActive = this.controller.getToggleState(
+            `${baseLayer}_h` as SubsetLayer,
+          ).master;
+        else chipActive = true; // cartoon: _cartoonLayerEnabled always resets true per mode switch
         const { chipBlock, labelText: chipLabel } = this.buildChip(chip.label, {
-          active: true,
+          active: chipActive,
         });
         chipBlock.userData = {
           hover: () => {},
@@ -1143,7 +1349,10 @@ export class MolecularUIPanel {
         (btn as any).set({ backgroundOpacity: 0.95 });
       },
       click: () => {
-        // Re-run the convergence warmup to force a full layout reflow
+        // Mark the whole tree dirty, then poll for convergence — this is the
+        // actual rebuild-UI fail-safe; waitForFonts() alone is a no-op unless
+        // something requested an update first. See forceRelayout() for why.
+        this.forceRelayout();
         void this.waitForFonts();
         console.log("[MolecularUIPanel] Refresh UI triggered");
       },
