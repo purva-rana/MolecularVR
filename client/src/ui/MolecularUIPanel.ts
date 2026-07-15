@@ -504,6 +504,7 @@ export class MolecularUIPanel {
 
     const idColumn = block({
       width: CONTENT_WIDTH - 0.05,
+      height: 0.034,
       backgroundOpacity: 0,
       padding: 0.004,
       contentDirection: "column",
@@ -539,6 +540,7 @@ export class MolecularUIPanel {
 
       const labelBlock = block({
         width: 0.14,
+        height: 0.02,
         backgroundOpacity: 0,
         justifyContent: "center",
         alignItems: "start",
@@ -549,6 +551,7 @@ export class MolecularUIPanel {
 
       const valueBlock = block({
         width: CONTENT_WIDTH - 0.14,
+        height: 0.02,
         backgroundOpacity: 0,
         justifyContent: "center",
         alignItems: "end",

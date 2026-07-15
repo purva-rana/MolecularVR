@@ -124,7 +124,7 @@ export class FileUploadPanel {
 
       <div style="margin-top:auto;padding-top:var(--space-lg);">
         <p style="font-family:var(--font-mono);font-size:10px;color:var(--outline);letter-spacing:0.06em;">
-          MolecularVR by Purva Rana, 2026
+          MolecularVR, 2026
         </p>
       </div>
     `;

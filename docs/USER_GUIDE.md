@@ -221,7 +221,7 @@ MolecularVR is rendered on the host GPU through the browser's WebXR compositor. 
 - **VR headsets:** Any OpenXR-compatible headset with a WebXR-capable browser on the host PC. Meta Quest 2/3/Pro (via Air Link or USB Link with Chrome), Valve Index, HTC Vive, HP Reverb G2, Apple Vision Pro (Safari).
 - **Mobile VR:** Not tested; WebXR on mobile Chrome should technically work with a Cardboard-class headset.
 - **GPU:** Any discrete GPU from the last 5 years handles typical protein structures. Integrated graphics works for static structures and small trajectories.
-- **File size:** Server accepts files up to 2 GB. Typical XTC trajectories for a 100-frame protein simulation are 1–50 MB; full microsecond trajectories at high time resolution will approach or exceed 1 GB.
+- **File size:** Server accepts files up to 3 GB. Typical XTC trajectories for a 100-frame protein simulation are 1–50 MB; full microsecond trajectories at high time resolution will approach or exceed 1 GB.
 
 ### Known Limitations
 
@@ -239,7 +239,7 @@ MolecularVR is rendered on the host GPU through the browser's WebXR compositor. 
 DSSP secondary structure assignment is still in progress on the server, or the structure contains no protein or nucleic acid residues (e.g. a solvent-only box). Wait 10–30 seconds after loading. If it remains locked, the structure may be a non-biological system that DSSP cannot assign. Ball-and-stick and spacefill are still fully available.
 
 **The trajectory parsing seems stuck.**
-Check the status indicator in the console. If it shows "parsing" for more than a few minutes, the server may have encountered an error. Common causes: the topology and trajectory have mismatched atom counts (check that you used the correct output GRO file from the same GROMACS run that generated the XTC), or the trajectory format is not recognized/ exceeds size limit of 2 GB. Try re-uploading — the session ID system will re-parse since no "done" record exists if file size is within limit.
+Check the status indicator in the console. If it shows "parsing" for more than a few minutes, the server may have encountered an error. Common causes: the topology and trajectory have mismatched atom counts (check that you used the correct output GRO file from the same GROMACS run that generated the XTC), or the trajectory format is not recognized/ exceeds size limit of 3 GB. Try re-uploading — the session ID system will re-parse since no "done" record exists if file size is within limit.
 
 **Performance drops after loading a large structure.**
 Hide the Water and Ion subsets using the visibility toggles. These layers often account for 70–90% of atom count in solvated MD simulations and have no structural information relevant to protein analysis. After hiding them, frame rate typically recovers significantly.
