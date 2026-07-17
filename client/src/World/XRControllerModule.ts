@@ -50,8 +50,8 @@ const VR_MOLECULE_FORWARD_M = 1.5;
 
 /** HUD button offset in camera space (top-right corner of FOV). */
 const HUD_FORWARD_M = 0.55;
-const HUD_RIGHT_M = 0.20;
-const HUD_UP_M = 0.11;
+const HUD_LEFT_M = -0.20;
+const HUD_UP_M = 0.15;
 
 const FONT_JSON = "/fonts/JetBrainsMono-Regular-msdf.json";
 const FONT_PNG = "/fonts/JetBrainsMono-Regular.png";
@@ -327,7 +327,7 @@ export class XRControllerModule {
     this.xrCamera.getWorldPosition(this.hudMenuButton.position);
     this.xrCamera.getWorldQuaternion(this.hudMenuButton.quaternion);
     this.hudMenuButton.translateZ(-HUD_FORWARD_M);
-    this.hudMenuButton.translateX(HUD_RIGHT_M);
+    this.hudMenuButton.translateX(HUD_LEFT_M);
     this.hudMenuButton.translateY(HUD_UP_M);
   }
 
