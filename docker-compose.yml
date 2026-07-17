@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
-    image: purvarana/purva-molecularvr-server:1.4
+    image: purvarana/purva-molecularvr-server:1.5
     ports:
       - "3001:3001"
     environment:
@@ -24,7 +24,7 @@ services:
     build:
       context: .
       dockerfile: client/Dockerfile
-    image: purvarana/purva-molecularvr-client:1.4
+    image: purvarana/purva-molecularvr-client:1.5
     ports:
       - "5000:5000"
     environment:

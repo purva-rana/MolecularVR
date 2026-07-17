@@ -220,10 +220,10 @@ export class MolecularUIPanel {
     console.log("[MolecularUIPanel] Building...");
 
     this.root.add(this.buildHeader());
-    this.root.add(this.buildAtomInfoCard());
     this.root.add(this.buildRepresentationCard());
     this.root.add(this.buildColorCard());
     this.root.add(this.buildDynamicComponentsCard());
+    this.root.add(this.buildAtomInfoCard());
     if (this.trajectoryPlayer) {
       this.root.add(this.buildTrajectoryCard());
     }
@@ -318,8 +318,8 @@ export class MolecularUIPanel {
       (this.atomInfoIndexText as any)?.set({ content: "" });
       (this.atomInfoResidueText as any)?.set({ content: "-" });
       (this.atomInfoChainText as any)?.set({ content: "-" });
-      (this.atomInfoBFactorText as any)?.set({ content: "-" });
-      (this.atomInfoOccupancyText as any)?.set({ content: "-" });
+      // (this.atomInfoBFactorText as any)?.set({ content: "-" });
+      // (this.atomInfoOccupancyText as any)?.set({ content: "-" });
       return;
     }
 
@@ -337,18 +337,18 @@ export class MolecularUIPanel {
     (this.atomInfoChainText as any)?.set({
       content: atom.chainId?.trim() || "-",
     });
-    (this.atomInfoBFactorText as any)?.set({
-      content:
-        atom.bFactor != null && isFinite(atom.bFactor)
-          ? atom.bFactor.toFixed(2)
-          : "",
-    });
-    (this.atomInfoOccupancyText as any)?.set({
-      content:
-        atom.occupancy != null && isFinite(atom.occupancy)
-          ? atom.occupancy.toFixed(2)
-          : "",
-    });
+    // (this.atomInfoBFactorText as any)?.set({
+    //   content:
+    //     atom.bFactor != null && isFinite(atom.bFactor)
+    //       ? atom.bFactor.toFixed(2)
+    //       : "",
+    // });
+    // (this.atomInfoOccupancyText as any)?.set({
+    //   content:
+    //     atom.occupancy != null && isFinite(atom.occupancy)
+    //       ? atom.occupancy.toFixed(2)
+    //       : "",
+    // });
   }
 
   /* -- Panel warmup (poll for stable layout before reveal) ----------------- */
@@ -570,8 +570,8 @@ export class MolecularUIPanel {
 
     this.atomInfoResidueText = buildDetailRow("RESIDUE");
     this.atomInfoChainText = buildDetailRow("CHAIN");
-    this.atomInfoBFactorText = buildDetailRow("B-FACTOR");
-    this.atomInfoOccupancyText = buildDetailRow("OCCUPANCY");
+    // this.atomInfoBFactorText = buildDetailRow("B-FACTOR");
+    // this.atomInfoOccupancyText = buildDetailRow("OCCUPANCY");
 
     return card;
   }
