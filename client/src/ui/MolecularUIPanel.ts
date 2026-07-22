@@ -139,8 +139,8 @@ export class MolecularUIPanel {
   private atomInfoIndexText: ThreeMeshUI.Text | null = null;
   private atomInfoResidueText: ThreeMeshUI.Text | null = null;
   private atomInfoChainText: ThreeMeshUI.Text | null = null;
-  private atomInfoBFactorText: ThreeMeshUI.Text | null = null;
-  private atomInfoOccupancyText: ThreeMeshUI.Text | null = null;
+  // private atomInfoBFactorText: ThreeMeshUI.Text | null = null;
+  // private atomInfoOccupancyText: ThreeMeshUI.Text | null = null;
 
   constructor(
     controller: MoleculeController,
@@ -277,8 +277,8 @@ export class MolecularUIPanel {
     this.atomInfoIndexText = null;
     this.atomInfoResidueText = null;
     this.atomInfoChainText = null;
-    this.atomInfoBFactorText = null;
-    this.atomInfoOccupancyText = null;
+    // this.atomInfoBFactorText = null;
+    // this.atomInfoOccupancyText = null;
   }
 
   /* -- Late binding --------------------------------------------------------- */
@@ -778,12 +778,11 @@ export class MolecularUIPanel {
     const buttonWidth = (CONTENT_WIDTH - CHIP_GAP) / 2;
     const labels: Array<{
       label: string;
-      mode: "spacefill" | "ball-stick" | "cartoon" | null;
+      mode: "spacefill" | "ball-stick" | "cartoon";
     }> = [
       { label: "[ BALL+STICK ]", mode: "ball-stick" },
       { label: "[ SPACEFILL ]", mode: "spacefill" },
       { label: "[ CARTOON ]", mode: "cartoon" },
-      { label: "[ FUTURE ]", mode: null },
     ];
 
     let activeIndex = 0;
@@ -815,9 +814,10 @@ export class MolecularUIPanel {
       });
       gridRow.add(spacer(CHIP_GAP));
 
-      for (let col = 0; col < 2; col++) {
+      const rowEntries = labels.slice(rowStart, rowStart + 2);
+      for (let col = 0; col < rowEntries.length; col++) {
         const idx = rowStart + col;
-        const entry = labels[idx];
+        const entry = rowEntries[col];
         const { buttonBlock, labelText } = this.buildButton(entry.label, {
           width: buttonWidth,
           active: idx === 0,
@@ -830,9 +830,7 @@ export class MolecularUIPanel {
           click: () => {
             activeIndex = capturedIdx;
             paintAll();
-            if (entry.mode) {
-              this.controller.setRepresentation(entry.mode);
-            }
+            this.controller.setRepresentation(entry.mode);
           },
         };
 
