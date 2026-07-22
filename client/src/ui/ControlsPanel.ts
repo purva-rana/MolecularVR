@@ -32,7 +32,7 @@ interface ModeDefault {
   atoms: boolean;
   bonds: boolean;
 }
-const MODE_DEFAULTS: Record<RepresentationMode, ModeDefault> = {
+export const MODE_DEFAULTS: Record<RepresentationMode, ModeDefault> = {
   spacefill: { atoms: true, bonds: false },
   "ball-stick": { atoms: true, bonds: true },
   cartoon: { atoms: false, bonds: false },

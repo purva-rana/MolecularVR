@@ -24,6 +24,7 @@
  *   panel.show() / hide()
  *   panel.setTrajectoryPlayer(player)
  *   panel.updateAtomInfo(index, atoms)
+ *   panel.applyRepresentationDefaults(mode)
  *   panel.interactables[]
  *   panel.root
  *   panel.refreshButton     — standalone Three.js mesh for the refresh button
@@ -39,6 +40,7 @@ import type {
 import { CARTOON_POLYMER_LAYERS } from "../World/MoleculeController";
 import type { Atom } from "../molstar/molstarUtils";
 import type { TrajectoryPlayer } from "../World/TrajectoryPlayer";
+import { MODE_DEFAULTS, type RepresentationMode } from "./ControlsPanel";
 
 /* -- Font ---------------------------------------------------------------- */
 
@@ -141,6 +143,16 @@ export class MolecularUIPanel {
   private atomInfoChainText: ThreeMeshUI.Text | null = null;
   // private atomInfoBFactorText: ThreeMeshUI.Text | null = null;
   // private atomInfoOccupancyText: ThreeMeshUI.Text | null = null;
+
+  // Component visibility toggle refs - built once in buildDynamicComponentsCard,
+  // reapplied via applyRepresentationDefaults() on representation switch so the
+  // VR panel mirrors ControlsPanel.applyModeDefaults() on desktop.
+  private componentToggleRefs: Array<{
+    baseLayer: SubsetLayer;
+    type: "master" | "atoms" | "bonds" | "H" | "cartoon";
+    isPolymer: boolean;
+    apply: (active: boolean) => void;
+  }> = [];
 
   constructor(
     controller: MoleculeController,
@@ -279,6 +291,7 @@ export class MolecularUIPanel {
     this.atomInfoChainText = null;
     // this.atomInfoBFactorText = null;
     // this.atomInfoOccupancyText = null;
+    this.componentToggleRefs = [];
   }
 
   /* -- Late binding --------------------------------------------------------- */
@@ -314,7 +327,7 @@ export class MolecularUIPanel {
 
     if (!atom) {
       (this.atomInfoElementText as any)?.set({ content: "-" });
-      (this.atomInfoNameText as any)?.set({ content: "NO SELECTION" });
+      (this.atomInfoNameText as any)?.set({ content: "-" });
       (this.atomInfoIndexText as any)?.set({ content: "" });
       (this.atomInfoResidueText as any)?.set({ content: "-" });
       (this.atomInfoChainText as any)?.set({ content: "-" });
@@ -327,7 +340,7 @@ export class MolecularUIPanel {
       content: atom.element?.trim() || "?",
     });
     (this.atomInfoNameText as any)?.set({
-      content: atom.atomName?.trim() || "ATOM",
+      content: atom.atomName?.trim() || "-",
     });
     (this.atomInfoIndexText as any)?.set({ content: `index ${index}` });
 
@@ -349,6 +362,41 @@ export class MolecularUIPanel {
     //       ? atom.occupancy.toFixed(2)
     //       : "",
     // });
+  }
+
+  /* -- Representation -> component defaults sync -----------------------------
+   * Mirrors ControlsPanel.applyModeDefaults() on desktop: resets every
+   * component toggle to the mode's default state and fires the matching
+   * MoleculeController setter, so the VR panel and MoleculeController stay
+   * in sync the same way the desktop panel does. Called internally when a
+   * representation button is clicked in this panel; World.ts can also call
+   * it directly if representation is ever switched from the desktop side
+   * while the VR panel is mounted.
+   */
+  applyRepresentationDefaults(mode: RepresentationMode): void {
+    const isCartoon = mode === "cartoon";
+    const { atoms: atomsDef, bonds: bondsDef } = MODE_DEFAULTS[mode];
+
+    this.componentToggleRefs.forEach((ref) => {
+      const masterOn = isCartoon ? ref.isPolymer : true;
+      switch (ref.type) {
+        case "master":
+          ref.apply(masterOn);
+          break;
+        case "atoms":
+          ref.apply(isCartoon ? false : atomsDef);
+          break;
+        case "bonds":
+          ref.apply(isCartoon ? false : bondsDef);
+          break;
+        case "H":
+          ref.apply(masterOn);
+          break;
+        case "cartoon":
+          ref.apply(true);
+          break;
+      }
+    });
   }
 
   /* -- Panel warmup (poll for stable layout before reveal) ----------------- */
@@ -475,57 +523,45 @@ export class MolecularUIPanel {
   private buildAtomInfoCard(): ThreeMeshUI.Block {
     const card = this.buildCard("ATOM INFO");
 
-    const headerRow = block({
+    const headerColumn = block({
       width: CONTENT_WIDTH,
       backgroundOpacity: 0,
       padding: 0.004,
-      contentDirection: "row",
+      contentDirection: "column",
+      justifyContent: "start",
+      alignItems: "start",
+    });
+
+    const elementBlock = block({
+      width: CONTENT_WIDTH,
+      height: 0.03,
+      backgroundOpacity: 0,
       justifyContent: "start",
       alignItems: "center",
     });
-
-    const elementChip = block({
-      width: 0.034,
-      height: 0.034,
-      borderRadius: 0.004,
-      borderWidth: 0.001,
-      borderOpacity: 1,
-      borderColor: COLORS.border,
-      backgroundColor: COLORS.buttonBg,
-      backgroundOpacity: 0.95,
-      justifyContent: "center",
-      alignItems: "center",
-    });
-    this.atomInfoElementText = text("", {
-      fontSize: FONT_SIZE.body,
+    this.atomInfoElementText = text("-", {
+      fontSize: FONT_SIZE.title,
       fontColor: COLORS.accent,
     });
-    elementChip.add(this.atomInfoElementText);
+    elementBlock.add(this.atomInfoElementText);
 
-    const idColumn = block({
-      width: CONTENT_WIDTH - 0.05,
-      height: 0.034,
+    const indexBlock = block({
+      width: CONTENT_WIDTH,
+      height: 0.016,
       backgroundOpacity: 0,
-      padding: 0.004,
-      contentDirection: "column",
-      justifyContent: "center",
-      alignItems: "start",
+      justifyContent: "start",
+      alignItems: "center",
     });
-    this.atomInfoNameText = text("NO SELECTION", {
-      fontSize: FONT_SIZE.body,
-      fontColor: COLORS.text,
-    });
-    this.atomInfoIndexText = text("-", {
+    this.atomInfoIndexText = text("", {
       fontSize: FONT_SIZE.small,
       fontColor: COLORS.textDim,
     });
-    idColumn.add(this.atomInfoNameText);
-    idColumn.add(this.atomInfoIndexText);
+    indexBlock.add(this.atomInfoIndexText);
 
-    headerRow.add(elementChip);
-    headerRow.add(spacer(0.01));
-    headerRow.add(idColumn);
-    card.add(headerRow);
+    headerColumn.add(elementBlock);
+    headerColumn.add(indexBlock);
+    card.add(headerColumn);
+    card.add(spacer(0.008));
 
     const buildDetailRow = (label: string): ThreeMeshUI.Text => {
       const row = block({
@@ -542,8 +578,8 @@ export class MolecularUIPanel {
         width: 0.14,
         height: 0.02,
         backgroundOpacity: 0,
-        justifyContent: "center",
-        alignItems: "start",
+        justifyContent: "start",
+        alignItems: "center",
       });
       labelBlock.add(
         text(label, { fontSize: FONT_SIZE.small, fontColor: COLORS.textDim }),
@@ -553,8 +589,8 @@ export class MolecularUIPanel {
         width: CONTENT_WIDTH - 0.14,
         height: 0.02,
         backgroundOpacity: 0,
-        justifyContent: "center",
-        alignItems: "end",
+        justifyContent: "end",
+        alignItems: "center",
       });
       const valueText = text("-", {
         fontSize: FONT_SIZE.small,
@@ -568,6 +604,7 @@ export class MolecularUIPanel {
       return valueText;
     };
 
+    this.atomInfoNameText = buildDetailRow("ATOM");
     this.atomInfoResidueText = buildDetailRow("RESIDUE");
     this.atomInfoChainText = buildDetailRow("CHAIN");
     // this.atomInfoBFactorText = buildDetailRow("B-FACTOR");
@@ -728,6 +765,8 @@ export class MolecularUIPanel {
         const isActive = i === activeIndex;
         (buttonBlock as any).set({
           borderColor: isActive ? COLORS.accentHover : COLORS.border,
+          backgroundColor: isActive ? COLORS.accentHover : COLORS.buttonBg,
+          backgroundOpacity: isActive ? 0.1 : 0.95,
         });
         (labelText as any).set({
           fontColor: isActive ? COLORS.accent : COLORS.text,
@@ -796,6 +835,8 @@ export class MolecularUIPanel {
         const isActive = i === activeIndex;
         (buttonBlock as any).set({
           borderColor: isActive ? COLORS.accentHover : COLORS.border,
+          backgroundColor: isActive ? COLORS.accentHover : COLORS.buttonBg,
+          backgroundOpacity: isActive ? 0.1 : 0.95,
         });
         (labelText as any).set({
           fontColor: isActive ? COLORS.accent : COLORS.text,
@@ -831,6 +872,7 @@ export class MolecularUIPanel {
             activeIndex = capturedIdx;
             paintAll();
             this.controller.setRepresentation(entry.mode);
+            this.applyRepresentationDefaults(entry.mode);
           },
         };
 
@@ -908,7 +950,7 @@ export class MolecularUIPanel {
       dna: "DNA",
       rna: "RNA",
       ligand: "LIGAND",
-      saccharide: "SACCH",
+      saccharide: "SACCHARRIDE",
       lipid: "LIPID",
       water: "WATER",
       ion: "ION",
@@ -999,26 +1041,33 @@ export class MolecularUIPanel {
           height: 0.028,
           active: masterEnabled,
         });
+      const applyMaster = (active: boolean, fireCallback: boolean) => {
+        masterEnabled = active;
+        (toggleBlock as any).set({
+          borderColor: masterEnabled ? COLORS.accentHover : COLORS.border,
+          backgroundColor: masterEnabled ? COLORS.accentHover : COLORS.buttonBg,
+          backgroundOpacity: masterEnabled ? 0.1 : 0.95,
+        });
+        (toggleText as any).set({
+          content: masterEnabled ? " ON " : "OFF",
+          fontColor: masterEnabled ? COLORS.accent : COLORS.text,
+        });
+        if (fireCallback) this.controller.setSubsetVisible(baseLayer, masterEnabled);
+      };
       toggleBlock.userData = {
         hover: () => {},
         unhover: () => {},
-        click: () => {
-          masterEnabled = !masterEnabled;
-          (toggleText as any).set({
-            content: masterEnabled ? " ON " : "OFF",
-          });
-          (toggleBlock as any).set({
-            borderColor: masterEnabled ? COLORS.accentHover : COLORS.border,
-          });
-          (toggleText as any).set({
-            fontColor: masterEnabled ? COLORS.accent : COLORS.text,
-          });
-          this.controller.setSubsetVisible(baseLayer, masterEnabled);
-        },
+        click: () => applyMaster(!masterEnabled, true),
       };
       this.interactables.push({
         block: toggleBlock,
         onSelect: () => toggleBlock.userData.click(),
+      });
+      this.componentToggleRefs.push({
+        baseLayer,
+        type: "master",
+        isPolymer,
+        apply: (active) => applyMaster(active, true),
       });
 
       headerRow.add(nameBlock);
@@ -1048,36 +1097,44 @@ export class MolecularUIPanel {
         const { chipBlock, labelText: chipLabel } = this.buildChip(chip.label, {
           active: chipActive,
         });
+        const applyChip = (active: boolean, fireCallback: boolean) => {
+          chipActive = active;
+          (chipBlock as any).set({
+            backgroundOpacity: chipActive ? 0.1 : 0.95,
+          });
+          (chipLabel as any).set({
+            fontColor: chipActive ? COLORS.accent : COLORS.textDim,
+          });
+          if (!fireCallback) return;
+          if (chip.type === "atoms")
+            this.controller.setSubsetAtomsEnabled(baseLayer, chipActive);
+          else if (chip.type === "bonds")
+            this.controller.setSubsetBondsEnabled(baseLayer, chipActive);
+          else if (chip.type === "cartoon")
+            this.controller.setSubsetCartoonEnabled(
+              baseLayer as any,
+              chipActive,
+            );
+          else if (chip.type === "H")
+            this.controller.setSubsetVisible(
+              `${baseLayer}_h` as SubsetLayer,
+              chipActive,
+            );
+        };
         chipBlock.userData = {
           hover: () => {},
           unhover: () => {},
-          click: () => {
-            chipActive = !chipActive;
-            (chipBlock as any).set({
-              backgroundOpacity: chipActive ? 0.1 : 0.95,
-            });
-            (chipLabel as any).set({
-              fontColor: chipActive ? COLORS.accent : COLORS.textDim,
-            });
-            if (chip.type === "atoms")
-              this.controller.setSubsetAtomsEnabled(baseLayer, chipActive);
-            else if (chip.type === "bonds")
-              this.controller.setSubsetBondsEnabled(baseLayer, chipActive);
-            else if (chip.type === "cartoon")
-              this.controller.setSubsetCartoonEnabled(
-                baseLayer as any,
-                chipActive,
-              );
-            else if (chip.type === "H")
-              this.controller.setSubsetVisible(
-                `${baseLayer}_h` as SubsetLayer,
-                chipActive,
-              );
-          },
+          click: () => applyChip(!chipActive, true),
         };
         this.interactables.push({
           block: chipBlock,
           onSelect: () => chipBlock.userData.click(),
+        });
+        this.componentToggleRefs.push({
+          baseLayer,
+          type: chip.type,
+          isPolymer,
+          apply: (active) => applyChip(active, true),
         });
         chipRow.add(chipBlock);
         chipRow.add(spacer(CHIP_GAP));
